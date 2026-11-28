@@ -21,6 +21,8 @@ import {
   TrendingUp,
   Star,
   GitBranch,
+  Cake,
+  X,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -57,6 +59,8 @@ import {
   type SurveyResponse,
 } from '@/lib/surveys';
 import { commentId } from '@/lib/surveyReport';
+import { bandsForQuestion, findAgeQuestion, type NumericBand } from '@/lib/ageBands';
+import { AgeInsights } from './AgeInsights';
 import { cn } from '@/lib/utils';
 
 const PRIMARY = 'hsl(197 89% 61%)';
@@ -83,6 +87,29 @@ export function ResponsesAnalysis({
   const options = useMemo(() => segmentOptions(responses), [responses]);
 
   const filtered = useMemo(() => filterResponses(responses, filter), [responses, filter]);
+  // Edad: la pregunta que segmenta, sus franjas y las respuestas filtradas por
+  // todo MENOS la edad (la comparativa por franjas necesita verlas todas).
+  const ageQuestion = useMemo(() => findAgeQuestion(questions), [questions]);
+  const bands = useMemo(() => (ageQuestion ? bandsForQuestion(ageQuestion) : []), [ageQuestion]);
+  const noAgeDeduped = useMemo(
+    () => dedupResponses(filterResponses(responses, { ...filter, range: undefined })).deduped,
+    [responses, filter],
+  );
+  const activeBand =
+    filter.range && bands.find((b) => b.min === filter.range!.min && b.max === filter.range!.max)?.key;
+  const selectBand = (b: NumericBand | null) =>
+    setFilter((prev) => ({
+      ...prev,
+      range: b && ageQuestion ? { questionId: ageQuestion.id, min: b.min, max: b.max, label: b.label } : undefined,
+    }));
+  const setCustomRange = (patch: { min?: number; max?: number }) => {
+    if (!ageQuestion) return;
+    setFilter((prev) => {
+      const min = patch.min ?? prev.range?.min ?? ageQuestion.min ?? 0;
+      const max = patch.max ?? prev.range?.max ?? ageQuestion.max ?? 10;
+      return { ...prev, range: { questionId: ageQuestion.id, min: Math.min(min, max), max: Math.max(min, max) } };
+    });
+  };
   const { deduped, peopleCount, deviceCount } = useMemo(() => dedupResponses(filtered), [filtered]);
 
   const total = deduped.length;
@@ -163,6 +190,61 @@ export function ResponsesAnalysis({
             />
           </div>
         </div>
+        {ageQuestion && bands.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border/40 pt-2">
+            <span className="mr-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+              <Cake className="h-3.5 w-3.5 text-primary" /> Edad
+            </span>
+            <AgeChip active={!filter.range} onClick={() => selectBand(null)}>
+              Todas
+            </AgeChip>
+            {bands.map((b) => (
+              <AgeChip key={b.key} active={activeBand === b.key} onClick={() => selectBand(activeBand === b.key ? null : b)}>
+                {b.label}
+              </AgeChip>
+            ))}
+            <div className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
+              <span>de</span>
+              <Input
+                type="number"
+                min={ageQuestion.min}
+                max={ageQuestion.max}
+                value={filter.range?.min ?? ''}
+                placeholder={String(ageQuestion.min ?? 0)}
+                onChange={(e) => e.target.value !== '' && setCustomRange({ min: Number(e.target.value) })}
+                className="h-7 w-14 bg-input border-border/50 px-1.5 text-center text-xs"
+                aria-label="Edad desde"
+              />
+              <span>a</span>
+              <Input
+                type="number"
+                min={ageQuestion.min}
+                max={ageQuestion.max}
+                value={filter.range?.max ?? ''}
+                placeholder={String(ageQuestion.max ?? 10)}
+                onChange={(e) => e.target.value !== '' && setCustomRange({ max: Number(e.target.value) })}
+                className="h-7 w-14 bg-input border-border/50 px-1.5 text-center text-xs"
+                aria-label="Edad hasta"
+              />
+              <span>{ageQuestion.unit ?? 'años'}</span>
+            </div>
+          </div>
+        )}
+        {filter.range && (
+          <div className="mt-2 flex items-center gap-2 rounded-md bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
+            <Cake className="h-3.5 w-3.5" />
+            Viendo solo a quien tiene de {filter.range.min} a {filter.range.max} {ageQuestion?.unit ?? 'años'} ·{' '}
+            <span className="font-mono">{total}</span> respuestas
+            <button
+              type="button"
+              className="ml-auto rounded p-0.5 hover:bg-primary/15"
+              onClick={() => selectBand(null)}
+              aria-label="Quitar filtro de edad"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Métricas de cabecera */}
@@ -214,6 +296,17 @@ export function ResponsesAnalysis({
         </Card>
       </div>
 
+      {ageQuestion && bands.length > 0 && (
+        <AgeInsights
+          ageQuestion={ageQuestion}
+          bands={bands}
+          responses={noAgeDeduped}
+          questions={questions}
+          activeBand={activeBand ?? null}
+          onSelectBand={selectBand}
+        />
+      )}
+
       {/* Tarjeta por pregunta */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {questions.map((q) => {
@@ -260,6 +353,24 @@ export function ResponsesAnalysis({
         })}
       </div>
     </div>
+  );
+}
+
+function AgeChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums transition-colors',
+        active
+          ? 'border-primary/50 bg-primary/15 text-primary'
+          : 'border-border/50 text-muted-foreground hover:border-border hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -344,8 +455,25 @@ function QuestionChart({
         <div className="flex items-center gap-4">
           <div>
             <p className="text-xs text-muted-foreground">Media</p>
-            <p className="text-2xl font-bold text-primary">{agg.mean.toFixed(1)}</p>
+            <p className="text-2xl font-bold text-primary">
+              {agg.mean.toFixed(1)}
+              {agg.unit && <span className="ml-1 text-xs font-medium text-muted-foreground">{agg.unit}</span>}
+            </p>
           </div>
+          {agg.median !== undefined && (
+            <>
+              <div>
+                <p className="text-xs text-muted-foreground">Mediana</p>
+                <p className="text-2xl font-bold">{agg.median}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Rango</p>
+                <p className="text-base font-semibold tabular-nums">
+                  {agg.observedMin}–{agg.observedMax}
+                </p>
+              </div>
+            </>
+          )}
           {agg.nps !== undefined && (
             <div className="ml-auto rounded-lg border border-primary/30 bg-primary/10 px-4 py-2 text-center">
               <p className="flex items-center gap-1 text-xs text-muted-foreground">

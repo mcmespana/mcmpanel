@@ -168,6 +168,50 @@ function QuestionInput({
       const min = question.min ?? 0;
       const max = question.max ?? 10;
       const v = typeof value === 'number' ? value : null;
+      if (question.display === 'slider') {
+        const pct = v == null ? 50 : ((v - min) / Math.max(1, max - min)) * 100;
+        return (
+          <div className="space-y-3 px-1">
+            <div className="text-center">
+              <div
+                className="text-6xl font-bold tabular-nums leading-none tracking-tight"
+                style={{ color: v == null ? undefined : accent, opacity: v == null ? 0.35 : 1 }}
+              >
+                {v ?? '··'}
+              </div>
+              <div className="mt-1 text-xs font-semibold text-muted-foreground">
+                {v == null ? 'Desliza para elegir' : (question.unit ?? '')}
+              </div>
+            </div>
+            <div className="relative h-8">
+              <div className="absolute inset-x-0 top-1/2 h-3 -translate-y-1/2 overflow-hidden rounded-full bg-foreground/10">
+                <div
+                  className="h-full rounded-full"
+                  style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${accent}66, ${accent})` }}
+                />
+              </div>
+              <div
+                className="pointer-events-none absolute top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] bg-background shadow-md"
+                style={{ left: `${pct}%`, borderColor: v == null ? 'hsl(var(--muted-foreground))' : accent }}
+              />
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={question.step ?? 1}
+                value={v ?? Math.round((min + max) / 2)}
+                onChange={(e) => onChange(Number(e.target.value))}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                aria-label={question.label}
+              />
+            </div>
+            <div className="flex justify-between text-[11px] font-semibold tabular-nums text-muted-foreground">
+              <span>{min}</span>
+              <span>{max}</span>
+            </div>
+          </div>
+        );
+      }
       const buttons = [];
       for (let i = min; i <= max; i++) buttons.push(i);
       return (

@@ -150,6 +150,7 @@ export function describeFilter(f: SegmentFilter | undefined): string | undefined
   if (f.from != null && f.to != null) parts.push(`${fmt(f.from)} – ${fmt(f.to)}`);
   else if (f.from != null) parts.push(`desde el ${fmt(f.from)}`);
   else if (f.to != null) parts.push(`hasta el ${fmt(f.to)}`);
+  if (f.range) parts.push(f.range.label ?? `de ${f.range.min} a ${f.range.max}`);
   return parts.length ? parts.join(' · ') : undefined;
 }
 

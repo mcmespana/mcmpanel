@@ -42,6 +42,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { bandsForQuestion, findAgeQuestion } from '@/lib/ageBands';
 import {
   dedupResponses,
   filterResponses,
@@ -130,6 +131,9 @@ export function ReportBuilder({
   const effectiveOpts = useMemo<ReportOptions>(() => ({ ...opts, highlights: favoriteIds }), [opts, favoriteIds]);
   const report = useMemo(() => buildReport(entry, questions, effectiveOpts), [entry, questions, effectiveOpts]);
   const segs = useMemo(() => segmentOptions(entry.responses), [entry.responses]);
+  const ageQuestion = useMemo(() => findAgeQuestion(questions), [questions]);
+  const ageBands = useMemo(() => (ageQuestion ? bandsForQuestion(ageQuestion) : []), [ageQuestion]);
+  const rangeKey = opts.filter?.range ? `${opts.filter.range.min}-${opts.filter.range.max}` : undefined;
   const excluded = new Set(opts.excludedQuestions ?? []);
   const base = fileSafe(report.title);
 
@@ -328,6 +332,22 @@ export function ReportBuilder({
               <div className="col-span-2">
                 <SegSelect label="Delegación" value={opts.filter?.delegation} options={segs.delegations} onChange={(v) => setFilter({ delegation: v })} />
               </div>
+              {ageQuestion && ageBands.length > 0 && (
+                <div className="col-span-2">
+                  <SegSelect
+                    label="Franja de edad"
+                    value={rangeKey && ageBands.some((b) => b.key === rangeKey) ? rangeKey : undefined}
+                    options={ageBands.map((b) => b.key)}
+                    format={(k) => `${ageBands.find((b) => b.key === k)?.label ?? k} ${ageQuestion.unit ?? 'años'}`}
+                    onChange={(k) => {
+                      const b = ageBands.find((x) => x.key === k);
+                      setFilter({
+                        range: b ? { questionId: ageQuestion.id, min: b.min, max: b.max, label: `${b.label} ${ageQuestion.unit ?? 'años'}` } : undefined,
+                      });
+                    }}
+                  />
+                </div>
+              )}
               <Field label="Desde" htmlFor="rp-from" small>
                 <Input id="rp-from" type="date" value={msToDate(opts.filter?.from)} onChange={(e) => setFilter({ from: localInputToMs(e.target.value ? `${e.target.value}T00:00` : '') })} className="h-8 bg-input border-border/50 text-xs" />
               </Field>

@@ -3,6 +3,8 @@ import { guardWrite } from '@/lib/firebaseRules';
 import { getDB } from '@/lib/firebase';
 import { slugify, TAB_LABELS, HOME_BUTTON_LABELS } from '@/lib/profileCatalog';
 import { getEventEvaluationDefault } from '@/lib/eventEvaluationDefaults';
+// Ciclo a propósito (solo funciones, se usan al llamar): las franjas viven en ageBands.
+import { bandsForQuestion, median, shouldBin } from '@/lib/ageBands';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Encuestas y Evaluaciones — contrato de datos (ver docs / ENCUESTAS_CONTRATO.md)
@@ -40,6 +42,10 @@ export interface SurveyQuestion {
   max?: number; // scale (def. 10)
   minLabel?: string; // scale
   maxLabel?: string; // scale
+  /** scale: cómo se pinta en la app. `slider` = cifra gigante + pista (edad 12–60). Solo UI. */
+  display?: 'buttons' | 'slider';
+  unit?: string; // scale slider: «años»
+  step?: number; // scale slider (def. 1)
   options?: QuestionOption[]; // single / multi (obligatorio)
   maxSelect?: number; // multi: tope de opciones marcables (sin tope si falta)
   items?: QuestionOption[]; // ratings (obligatorio): cada item se valora 1..5
@@ -197,12 +203,24 @@ export const STATUS_META: Record<SurveyStatus, { label: string; className: strin
 
 export const QUESTION_TYPE_META: Record<QuestionType, { label: string; hint: string }> = {
   stars: { label: 'Estrellas', hint: 'Valoración de 1 a 5 estrellas' },
-  scale: { label: 'Escala', hint: 'Número entre un mínimo y un máximo (p. ej. NPS 0–10)' },
+  scale: { label: 'Escala', hint: 'Número entre un mínimo y un máximo (p. ej. NPS 0–10), con botones o slider' },
   text: { label: 'Texto libre', hint: 'Respuesta abierta en un campo de texto' },
   yesno: { label: 'Sí / No', hint: 'Pregunta binaria' },
   single: { label: 'Opción única', hint: 'Elegir una opción de una lista' },
   multi: { label: 'Opción múltiple', hint: 'Elegir varias opciones de una lista' },
   ratings: { label: 'Valoraciones', hint: 'Varios elementos, cada uno de 1 a 5 estrellas, en una pantalla' },
+};
+
+/** Atajo del editor: edad con slider 12–60 (el Congreso M+C la usa así). */
+export const AGE_QUESTION_PRESET: SurveyQuestion = {
+  id: 'edad',
+  type: 'scale',
+  display: 'slider',
+  section: 'Sobre ti',
+  label: '¿Cuántos años tienes?',
+  min: 12,
+  max: 60,
+  unit: 'años',
 };
 
 // ─── Rutas condicionales (espejo de visibleQuestions en la app) ────────────────
@@ -677,6 +695,8 @@ export interface SegmentFilter {
   platform?: string;
   from?: number; // epoch ms
   to?: number; // epoch ms
+  /** Rango de una pregunta numérica (la edad): solo respuestas con ese valor entre min y max. */
+  range?: { questionId: string; min: number; max: number; label?: string };
 }
 
 export function filterResponses(responses: SurveyResponse[], filter: SegmentFilter): SurveyResponse[] {
@@ -688,6 +708,10 @@ export function filterResponses(responses: SurveyResponse[], filter: SegmentFilt
       const t = responseTime(r);
       if (filter.from != null && t < filter.from) return false;
       if (filter.to != null && t > filter.to) return false;
+    }
+    if (filter.range) {
+      const v = r.answers?.[filter.range.questionId];
+      if (typeof v !== 'number' || v < filter.range.min || v > filter.range.max) return false;
     }
     return true;
   });
@@ -755,6 +779,11 @@ export interface NumericAgg {
   distribution: { label: string; count: number }[];
   /** Net Promoter Score (solo escalas 0–10). */
   nps?: number;
+  /** Sliders (edad…): mediana y extremos observados; la distribución va en franjas. */
+  median?: number;
+  observedMin?: number;
+  observedMax?: number;
+  unit?: string;
 }
 export interface BooleanAgg {
   kind: 'boolean';
@@ -809,6 +838,23 @@ export function aggregateQuestion(q: SurveyQuestion, responses: SurveyResponse[]
       const nums = answered as number[];
       const min = q.min ?? 0;
       const max = q.max ?? 10;
+      if (shouldBin(q)) {
+        const distribution = bandsForQuestion(q).map((b) => ({
+          label: b.label,
+          count: nums.filter((n) => n >= b.min && n <= b.max).length,
+        }));
+        const mean = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+        return {
+          kind: 'numeric',
+          n: nums.length,
+          mean,
+          distribution,
+          median: median(nums),
+          observedMin: nums.length ? Math.min(...nums) : undefined,
+          observedMax: nums.length ? Math.max(...nums) : undefined,
+          unit: q.unit,
+        };
+      }
       const distribution: { label: string; count: number }[] = [];
       for (let i = min; i <= max; i++) {
         distribution.push({ label: String(i), count: nums.filter((n) => Math.round(n) === i).length });
@@ -940,6 +986,10 @@ export function validateQuestions(questions: SurveyQuestion[]): string[] {
       const min = q.min ?? 0;
       const max = q.max ?? 10;
       if (min >= max) errors.push(`${n}: el mínimo debe ser menor que el máximo.`);
+      if (q.display !== 'slider' && max - min > 20)
+        errors.push(`${n}: ${max - min + 1} botones son demasiados; ponla como slider.`);
+      if (q.step != null && (!Number.isInteger(q.step) || q.step < 1 || q.step > max - min))
+        errors.push(`${n}: el paso del slider tiene que ser un entero entre 1 y ${max - min}.`);
     }
     if (q.type === 'multi' && q.maxSelect != null) {
       if (!Number.isInteger(q.maxSelect) || q.maxSelect < 1) errors.push(`${n}: el tope de opciones debe ser 1 o más.`);

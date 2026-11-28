@@ -2,7 +2,7 @@ import type { SurveyConfig } from '@/lib/surveys';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ESPEJO de mcm-app/constants/evaluation.ts (DEFAULT_EVENT_EVALUATION +
-// EVENT_EVALUATION_DEFAULTS). Generado desde el código de la app el 2026-11-26.
+// EVENT_EVALUATION_DEFAULTS). Generado desde el código de la app el 2026-11-26 (edad añadida el 2026-11-28).
 //
 // Por qué existe: si activities/<evento>/evaluacion/data no trae `questions`,
 // la app pinta las del código (getEventEvaluationDefault). El Congreso M+C
@@ -93,6 +93,16 @@ export const EVENT_EVALUATION_DEFAULTS: Record<string, SurveyConfig> = {
             label: 'Curso Despierta',
           },
         ],
+      },
+      {
+        id: 'edad',
+        type: 'scale',
+        display: 'slider',
+        section: 'Sobre ti',
+        label: '¿Cuántos años tienes?',
+        min: 12,
+        max: 60,
+        unit: 'años',
       },
       {
         id: 'pm_valoracion',

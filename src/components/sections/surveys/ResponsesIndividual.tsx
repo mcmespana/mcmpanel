@@ -221,7 +221,9 @@ function AnswerView({ question, value }: { question: SurveyQuestion; value: Answ
         <div className="space-y-1">
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold text-primary">{v}</span>
-            <span className="text-xs text-muted-foreground">/ {max}</span>
+            <span className="text-xs text-muted-foreground">
+              {question.display === 'slider' ? (question.unit ?? `de ${min}–${max}`) : `/ ${max}`}
+            </span>
           </div>
           <div className="h-2 w-full max-w-xs rounded-full bg-muted">
             <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />

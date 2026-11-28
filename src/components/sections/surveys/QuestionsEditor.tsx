@@ -1,5 +1,5 @@
 import { DragDropContext, Droppable, Draggable, type DropResult } from '@hello-pangea/dnd';
-import { GripVertical, Trash2, Plus, X, Lock, RefreshCw, GitBranch } from 'lucide-react';
+import { GripVertical, Trash2, Plus, X, Lock, RefreshCw, GitBranch, Cake } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import {
+  AGE_QUESTION_PRESET,
   QUESTION_TYPE_META,
   makeQuestionId,
   type QuestionType,
@@ -40,6 +41,12 @@ export function QuestionsEditor({ questions, onChange, lockedIds }: QuestionsEdi
   const add = () => {
     const id = makeQuestionId('pregunta', questions.map((q) => q.id));
     onChange([...questions, { id, type: 'stars', label: '', optional: false }]);
+  };
+
+  /** Atajo: pregunta de edad con slider 12–60 (se puede añadir las veces que haga falta). */
+  const addAge = () => {
+    const id = makeQuestionId('edad', questions.map((q) => q.id));
+    onChange([...questions, { ...AGE_QUESTION_PRESET, id }]);
   };
 
   const handleDragEnd = (result: DropResult) => {
@@ -84,6 +91,9 @@ export function QuestionsEditor({ questions, onChange, lockedIds }: QuestionsEdi
       patch.max = undefined;
       patch.minLabel = undefined;
       patch.maxLabel = undefined;
+      patch.display = undefined;
+      patch.unit = undefined;
+      patch.step = undefined;
     }
     if (type !== 'text') patch.placeholder = undefined;
     update(index, patch);
@@ -227,10 +237,21 @@ export function QuestionsEditor({ questions, onChange, lockedIds }: QuestionsEdi
         </Droppable>
       </DragDropContext>
 
-      <Button type="button" variant="outline" className="w-full" onClick={add}>
-        <Plus className="mr-2 h-4 w-4" />
-        Añadir pregunta
-      </Button>
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+        <Button type="button" variant="outline" className="w-full" onClick={add}>
+          <Plus className="mr-2 h-4 w-4" />
+          Añadir pregunta
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={addAge}
+          title="Slider de 12 a 60 años. Con ella, en Análisis puedes filtrar y comparar por franjas de edad."
+        >
+          <Cake className="mr-2 h-4 w-4" />
+          Pregunta de edad
+        </Button>
+      </div>
     </div>
   );
 }
@@ -254,8 +275,71 @@ function TypeFields({
   }
 
   if (question.type === 'scale') {
+    const slider = question.display === 'slider';
     return (
       <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2 flex flex-wrap items-center gap-2">
+          <Label className="text-xs text-muted-foreground">En la app se ve como</Label>
+          <div className="inline-flex rounded-md border border-border/50 p-0.5">
+            {(
+              [
+                ['buttons', 'Botones'],
+                ['slider', 'Slider'],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() =>
+                  onChange(
+                    mode === 'slider'
+                      ? { display: 'slider' }
+                      : { display: undefined, unit: undefined, step: undefined },
+                  )
+                }
+                className={cn(
+                  'rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                  (mode === 'slider') === slider
+                    ? 'bg-primary/15 text-primary'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            {slider
+              ? 'Para rangos amplios (edad 12–60). La app enseña la cifra en grande.'
+              : 'Un botón por valor: mejor hasta ~11 valores.'}
+          </span>
+        </div>
+        {slider && (
+          <>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Unidad (opcional)</Label>
+              <Input
+                placeholder="Ej: años"
+                value={question.unit ?? ''}
+                onChange={(e) => onChange({ unit: e.target.value || undefined })}
+                className="h-8 bg-input border-border/50 text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Paso</Label>
+              <Input
+                type="number"
+                min={1}
+                value={question.step ?? 1}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  onChange({ step: n > 1 ? n : undefined });
+                }}
+                className="h-8 bg-input border-border/50"
+              />
+            </div>
+          </>
+        )}
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">Mínimo</Label>
           <Input
