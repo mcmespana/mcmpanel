@@ -52,7 +52,8 @@ import {
 import type { ProfileType, DelegationListItem } from '@/types/profileConfig';
 import { brand } from '@/lib/brandTokens';
 import {
-  CATEGORIES, DETAIL, MAX_BODY, MAX_BODY_LONG, MAX_TITLE, ROUTE_GROUPS,
+  APP_LINK_NOTICE, CATEGORIES, DETAIL, MAX_BODY, MAX_BODY_LONG, MAX_TITLE, PLAYLIST_BUTTON_TEXT, ROUTE_GROUPS,
+  appLinkToRoute, isValidInternalRoute, playlistCodeOf, playlistRouteFromInput,
 } from '@/lib/notificationOptions';
 import { SilentNotificationsTab } from '@/components/sections/notifications/SilentNotificationsTab';
 
@@ -60,6 +61,8 @@ const CUSTOM_ROUTE = '__custom';
 // Deep link a un evento del registry de la app: el payload lleva `data.eventId`
 // y la app abre el hub del evento (ver notificationEventRoute.ts en mcmapp).
 const EVENT_ROUTE = '__event';
+// Atajo: abrir una playlist por su código (/playlist?p=XXXX).
+const PLAYLIST_ROUTE = '__playlist';
 
 function channelIdFor(category: string): string {
   return category === 'general' ? 'default' : category;
@@ -110,16 +113,19 @@ const MAX_ACTION_BUTTONS = 3;
 // The chip in the notification card truncates around here; keep it short.
 const MAX_BUTTON_TEXT = 20;
 
-// White-list of valid internal routes (used to validate "Interno" buttons).
+// Preset routes of the dropdown (the full validation is isValidInternalRoute).
 const INTERNAL_ROUTE_IDS = new Set(
   ROUTE_GROUPS.flatMap((group) => group.routes.map((route) => route.id)),
 );
 
-// One row of the action-button repeater in the form.
+// One row of the action-button repeater in the form. `appLink` and
+// `playlistOpen` are UI-only (never sent).
 interface ActionButtonForm {
   text: string;
   url: string;
   isInternal: boolean;
+  appLink?: boolean;
+  playlistOpen?: boolean;
 }
 
 const emptyActionButton: ActionButtonForm = { text: '', url: '', isInternal: false };
@@ -138,6 +144,10 @@ interface FormState {
   routeChoice: string;   // dropdown: DETAIL, a preset route id, CUSTOM_ROUTE or EVENT_ROUTE
   customRoute: string;   // free-text deep link when routeChoice === CUSTOM_ROUTE
   routeEventId: string;  // event id (data.eventId) when routeChoice === EVENT_ROUTE
+  playlistInput: string; // code or link when routeChoice === PLAYLIST_ROUTE
+  // Route that a loaded record carried together with eventId (the app ignores it).
+  ignoredRoute: string;
+  customAppLink: boolean; // the custom route came from a pasted app link
   // Up to MAX_ACTION_BUTTONS in-app action buttons (canonical `actionButtons`).
   actionButtons: ActionButtonForm[];
   // ─── Audiencia (4 ejes combinables) ───
@@ -161,6 +171,9 @@ const emptyForm: FormState = {
   routeChoice: DETAIL,
   customRoute: '',
   routeEventId: '',
+  playlistInput: '',
+  ignoredRoute: '',
+  customAppLink: false,
   actionButtons: [],
   // Por defecto: a todos los onboarded (topic general), combinando con AND.
   audienceMatch: 'all',
@@ -177,6 +190,7 @@ function resolveRoute(form: FormState): string | undefined {
   if (form.routeChoice === DETAIL) return undefined;
   if (form.routeChoice === EVENT_ROUTE) return undefined; // usa data.eventId
   if (form.routeChoice === CUSTOM_ROUTE) return form.customRoute.trim() || undefined;
+  if (form.routeChoice === PLAYLIST_ROUTE) return playlistRouteFromInput(form.playlistInput) ?? undefined;
   return form.routeChoice;
 }
 
@@ -239,8 +253,8 @@ function validateActionButton(btn: ActionButtonForm, index: number): string | nu
   if (!text) return `${label}: falta el texto.`;
   if (!url) return `${label}: falta la URL o ruta.`;
   if (btn.isInternal) {
-    if (!INTERNAL_ROUTE_IDS.has(url)) {
-      return `${label}: "${url}" no es una ruta interna válida. Elige una de la lista o usa una URL externa.`;
+    if (!isValidInternalRoute(url)) {
+      return `${label}: "${url}" no es una ruta interna válida. Elige una de la lista, una con parámetro (/playlist?p=1234, /coro?c=…, /cancion?f=….cho) o usa una URL externa.`;
     }
   } else if (!/^https:\/\//i.test(url)) {
     return `${label}: la URL externa debe empezar por https://`;
@@ -293,11 +307,17 @@ function scheduledToForm(item: ScheduledNotification): FormState {
   let routeChoice = DETAIL;
   let customRoute = '';
   let routeEventId = '';
+  let playlistInput = '';
+  let ignoredRoute = '';
   if (item.eventId) {
     routeChoice = EVENT_ROUTE;
     routeEventId = item.eventId;
+    ignoredRoute = item.internalRoute ?? '';
   } else if (item.internalRoute) {
-    if (INTERNAL_ROUTE_IDS.has(item.internalRoute)) {
+    if (playlistCodeOf(item.internalRoute)) {
+      routeChoice = PLAYLIST_ROUTE;
+      playlistInput = playlistCodeOf(item.internalRoute)!;
+    } else if (INTERNAL_ROUTE_IDS.has(item.internalRoute)) {
       routeChoice = item.internalRoute;
     } else {
       routeChoice = CUSTOM_ROUTE;
@@ -318,6 +338,9 @@ function scheduledToForm(item: ScheduledNotification): FormState {
     routeChoice,
     customRoute,
     routeEventId,
+    playlistInput,
+    ignoredRoute,
+    customAppLink: false,
     actionButtons: buttons
       .slice(0, MAX_ACTION_BUTTONS)
       .map((b) => ({ text: b.text ?? '', url: b.url ?? '', isInternal: !!b.isInternal })),
@@ -519,10 +542,38 @@ export function NotificationsSection() {
   ) => {
     setForm((prev) => ({
       ...prev,
+      actionButtons: prev.actionButtons.map((btn, i) => {
+        if (i !== index) return btn;
+        if (field === 'url' && typeof value === 'string') {
+          // Un enlace de la propia app pegado como URL → ruta interna.
+          const route = appLinkToRoute(value);
+          if (route) return { ...btn, url: route, isInternal: true, appLink: true };
+          return { ...btn, url: value, appLink: false };
+        }
+        return { ...btn, [field]: value };
+      }),
+    }));
+  };
+
+  // Atajo «Abrir una playlist» de un botón: rellena /playlist?p=XXXX.
+  const setButtonPlaylist = (index: number, input: string) => {
+    const route = playlistRouteFromInput(input);
+    setForm((prev) => ({
+      ...prev,
       actionButtons: prev.actionButtons.map((btn, i) =>
-        i === index ? { ...btn, [field]: value } : btn,
+        i !== index
+          ? btn
+          : route
+            ? { ...btn, url: route, isInternal: true, appLink: false, text: btn.text.trim() || PLAYLIST_BUTTON_TEXT }
+            : btn,
       ),
     }));
+  };
+
+  // Ruta personalizada: un enlace de la app pegado se convierte en ruta interna.
+  const setCustomRoute = (value: string) => {
+    const route = appLinkToRoute(value);
+    setForm((prev) => ({ ...prev, customRoute: route ?? value, customAppLink: !!route }));
   };
 
   // ─── Audiencia derivada + preview de recuento (en vivo) ───────────────────
@@ -625,6 +676,11 @@ export function NotificationsSection() {
     }
     if (!form.body.trim()) {
       toast({ title: 'Campo requerido', description: 'El cuerpo del mensaje es obligatorio', variant: 'destructive' });
+      return;
+    }
+
+    if (form.routeChoice === PLAYLIST_ROUTE && !playlistRouteFromInput(form.playlistInput)) {
+      toast({ title: 'Playlist', description: 'Pon el código de 4 dígitos de la playlist (o pega su enlace).', variant: 'destructive' });
       return;
     }
 
@@ -1130,6 +1186,7 @@ export function NotificationsSection() {
                         <SelectSeparator />
                         <SelectGroup>
                           <SelectLabel className="text-muted-foreground">Avanzado</SelectLabel>
+                          <SelectItem value={PLAYLIST_ROUTE}>🎵 Abrir una playlist…</SelectItem>
                           <SelectItem value={EVENT_ROUTE}>🎉 Abrir un evento…</SelectItem>
                           <SelectItem value={CUSTOM_ROUTE}>Ruta personalizada (deep link)…</SelectItem>
                         </SelectGroup>
@@ -1152,19 +1209,36 @@ export function NotificationsSection() {
                         </SelectContent>
                       </Select>
                     )}
-                    {form.routeChoice === CUSTOM_ROUTE && (
-                      <Input
-                        placeholder="Ej: /(tabs)/mas"
-                        value={form.customRoute}
-                        onChange={(e) => updateForm('customRoute', e.target.value)}
-                        className="bg-input border-border/50 font-mono text-xs"
+                    {form.routeChoice === PLAYLIST_ROUTE && (
+                      <PlaylistCodeInput
+                        value={form.playlistInput}
+                        onChange={(v) => updateForm('playlistInput', v)}
                       />
+                    )}
+                    {form.routeChoice === CUSTOM_ROUTE && (
+                      <>
+                        <Input
+                          placeholder="Ej: /(tabs)/mas"
+                          value={form.customRoute}
+                          onChange={(e) => setCustomRoute(e.target.value)}
+                          className="bg-input border-border/50 font-mono text-xs"
+                        />
+                        {form.customAppLink && <p className="text-xs text-primary">{APP_LINK_NOTICE}</p>}
+                      </>
+                    )}
+                    {form.routeChoice === EVENT_ROUTE && form.ignoredRoute && (
+                      <p className="text-xs text-warning">
+                        ⚠️ Esta notificación traía también la ruta <span className="font-mono">{form.ignoredRoute}</span>.
+                        En la app manda el evento (eventId) y la ruta se ignora al tocar; al guardar se quita.
+                      </p>
                     )}
                     <p className="text-xs text-muted-foreground">
                       {form.routeChoice === DETAIL
                         ? 'Recomendado: al tocarla se abre esta misma notificación desplegada en el centro de notificaciones.'
                         : form.routeChoice === EVENT_ROUTE
-                          ? 'Al tocarla, la app abre el hub del evento elegido. El evento debe estar registrado en la app (constants/events.ts); si no, se abre el centro de notificaciones.'
+                          ? 'Al tocarla, la app abre el hub del evento elegido. El evento debe estar registrado en la app (constants/events.ts); si no, se abre el centro de notificaciones. Si además hubiera una ruta interna, la app la ignora: manda el evento.'
+                          : form.routeChoice === PLAYLIST_ROUTE
+                            ? 'Al tocarla, la app importa esa playlist y abre «Tu selección» con las canciones.'
                           : '⚠️ = la pantalla depende del perfil del usuario. Para todos, usa Inicio, Calendario, Fotos o Más.'}
                     </p>
                   </div>
@@ -1223,6 +1297,47 @@ export function NotificationsSection() {
                             onChange={(e) => updateActionButton(index, 'url', e.target.value)}
                             className="bg-input border-border/50 font-mono text-xs"
                           />
+                        </div>
+                        {btn.appLink && <p className="text-xs text-primary">{APP_LINK_NOTICE}</p>}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Select
+                            value=""
+                            onValueChange={(v) => {
+                              if (v === PLAYLIST_ROUTE) {
+                                updateActionButton(index, 'playlistOpen', true);
+                                return;
+                              }
+                              updateActionButton(index, 'playlistOpen', false);
+                              updateActionButton(index, 'url', v);
+                              updateActionButton(index, 'isInternal', true);
+                            }}
+                          >
+                            <SelectTrigger className="h-8 w-auto min-w-[200px] bg-input border-border/50 text-xs">
+                              <SelectValue placeholder="Atajo: elegir una pantalla…" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={PLAYLIST_ROUTE}>🎵 Abrir una playlist…</SelectItem>
+                              {ROUTE_GROUPS.map((group) => (
+                                <SelectGroup key={group.label}>
+                                  <SelectSeparator />
+                                  <SelectLabel className="text-muted-foreground">{group.label}</SelectLabel>
+                                  {group.routes.map((route) => (
+                                    <SelectItem key={route.id} value={route.id}>
+                                      {route.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {(btn.playlistOpen || playlistCodeOf(btn.url)) && (
+                            <div className="min-w-[220px] flex-1">
+                              <PlaylistCodeInput
+                                value={playlistCodeOf(btn.url) ?? ''}
+                                onChange={(v) => setButtonPlaylist(index, v)}
+                              />
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center justify-between">
                           <Label
@@ -1888,6 +2003,30 @@ export function NotificationsSection() {
           </Card>
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+// Campo del atajo «Abrir una playlist»: el código de 4 dígitos o el enlace
+// https://mcm.expo.app/playlist?p=XXXX pegado tal cual.
+function PlaylistCodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const route = playlistRouteFromInput(draft);
+  return (
+    <div className="space-y-1">
+      <Input
+        placeholder="Código de 4 dígitos o enlace de la playlist"
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          onChange(e.target.value);
+        }}
+        className="h-8 bg-input border-border/50 font-mono text-xs"
+      />
+      <p className={cn('text-[11px]', route ? 'text-muted-foreground' : draft ? 'text-warning' : 'text-muted-foreground')}>
+        {route ? <>Ruta: <span className="font-mono">{route}</span></> : draft ? 'Tienen que ser 4 dígitos (p. ej. 3751) o el enlace https://mcm.expo.app/playlist?p=3751' : 'P. ej. 3751'}
+      </p>
     </div>
   );
 }

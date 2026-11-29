@@ -41,6 +41,8 @@ export const ROUTE_GROUPS: { label: string; routes: { id: string; label: string 
       { id: '/(tabs)/contigo/oracion', label: 'Contigo · Oración' },
       { id: '/(tabs)/contigo/revision', label: 'Contigo · Revisión' },
       { id: '/(tabs)/contigo/bookmarks', label: 'Contigo · Favoritos' },
+      { id: '/(tabs)/contigo/resumen', label: 'Contigo · Tu año' },
+      { id: '/(tabs)/contigo/recordatorios', label: 'Contigo · Recordatorios' },
       { id: '/(tabs)/visitapapa', label: 'Visita del Papa (si está activa)' },
     ],
   },
@@ -49,3 +51,70 @@ export const ROUTE_GROUPS: { label: string; routes: { id: string; label: string 
 export const MAX_TITLE = 50;
 export const MAX_BODY = 200;
 export const MAX_BODY_LONG = 2000;
+
+// ─── Rutas internas con parámetros ─────────────────────────────────────────────
+// Lista oficial: mcmapp/docs/contratos/NOTIFICACIONES_CONTRATO.md §2(a).
+
+const FIXED_ROUTE_IDS = new Set(ROUTE_GROUPS.flatMap((g) => g.routes.map((r) => r.id)));
+
+/** Código de playlist / sesión suelta: 4 dígitos. */
+export const isPlaylistCode = (v: string) => /^\d{4}$/.test(v);
+
+/** Espejo de isChoirId (mcm-app/utils/choirIds.ts): `consolacion-castellon-4f2a`. */
+export function isChoirId(v: string): boolean {
+  if (v.length < 3 || v.length > 48 || !v.includes('-')) return false;
+  return /^[a-z0-9]+(-[a-z0-9]+)+$/.test(v);
+}
+
+/** Nombre de fichero de canción del cantoral (`algo.cho`), sin rutas. */
+const isSongFile = (v: string) => /^[^/\\?#]+\.cho$/i.test(v);
+
+/** Las cuatro rutas con query que entiende la app: ruta → parámetro → validador. */
+const PARAM_ROUTES: Record<string, Record<string, (v: string) => boolean>> = {
+  '/playlist': { p: isPlaylistCode, coro: isChoirId },
+  '/coro': { c: (v) => isPlaylistCode(v) || isChoirId(v) },
+  '/cancion': { f: isSongFile },
+};
+
+/** ¿Es una ruta interna que la app sabe abrir? Lista fija + rutas con parámetro validado. */
+export function isValidInternalRoute(route: string): boolean {
+  const r = route.trim();
+  if (FIXED_ROUTE_IDS.has(r)) return true;
+  const q = r.indexOf('?');
+  if (q < 0) return false;
+  const params = PARAM_ROUTES[r.slice(0, q)];
+  if (!params) return false;
+  const search = new URLSearchParams(r.slice(q + 1));
+  const keys = [...search.keys()];
+  if (keys.length !== 1) return false;
+  const check = params[keys[0]];
+  return !!check && check(search.get(keys[0]) ?? '');
+}
+
+/**
+ * Enlace de la propia app (`https://mcm.expo.app/<ruta>` o `mcmapp://<ruta>`)
+ * → `/<ruta>`. Cualquier otra cosa → null. La ruta interna funciona en todas
+ * las versiones instaladas; el enlace externo solo se abre dentro de la app
+ * desde la versión del 28/11/2026.
+ */
+export function appLinkToRoute(input: string): string | null {
+  const v = input.trim();
+  const m = /^(?:https?:\/\/mcm\.expo\.app|mcmapp:\/)(\/[^\s]*)?$/i.exec(v);
+  if (!m) return null;
+  return m[1] && m[1] !== '/' ? m[1] : '/(tabs)/index';
+}
+
+/** «3751» o «https://mcm.expo.app/playlist?p=3751» → «/playlist?p=3751». */
+export function playlistRouteFromInput(input: string): string | null {
+  const v = input.trim();
+  if (isPlaylistCode(v)) return `/playlist?p=${v}`;
+  const route = appLinkToRoute(v) ?? v;
+  const m = /^\/playlist\?p=(\d{4})$/.exec(route);
+  return m ? `/playlist?p=${m[1]}` : null;
+}
+
+/** Código de una ruta `/playlist?p=XXXX` (o null). */
+export const playlistCodeOf = (route: string) => /^\/playlist\?p=(\d{4})$/.exec(route.trim())?.[1] ?? null;
+
+export const PLAYLIST_BUTTON_TEXT = 'Abrir las canciones';
+export const APP_LINK_NOTICE = 'Es un enlace de la app: se abrirá dentro.';
