@@ -68,6 +68,27 @@ export interface SurveyPlacement {
   ctaLabel?: string;
 }
 
+/**
+ * A quién pide la app la evaluación de un evento en su pantalla principal
+ * (espejo de `EvaluationHomeAudience`, mcm-app/constants/evaluation.ts):
+ * `subscribed` (por defecto) = quien sigue el evento con la campanita;
+ * `all` = todo el mundo; `off` = no sale en la principal.
+ */
+export type EvaluationHomeAudience = 'subscribed' | 'all' | 'off';
+
+export interface EvaluationShowIn {
+  /** Pantalla principal. Por defecto `subscribed`. */
+  home?: EvaluationHomeAudience;
+  /** Página del evento (aviso para hacerla / «ya la has hecho»). Por defecto `true`. */
+  event?: boolean;
+}
+
+export const EVALUATION_HOME_AUDIENCE_LABELS: Record<EvaluationHomeAudience, string> = {
+  subscribed: 'A quien sigue el evento (campanita)',
+  all: 'A todo el mundo',
+  off: 'No mostrar en la principal',
+};
+
 export interface SurveyAudience {
   profileTypes?: ProfileType[];
   topics?: string[];
@@ -90,6 +111,8 @@ export interface SurveyConfig {
   anonymous?: boolean; // solo genéricas
   placement?: SurveyPlacement; // solo genéricas
   audience?: SurveyAudience; // solo genéricas
+  /** Solo evaluación de evento: dónde la ofrece la app (falta = por defecto). */
+  showIn?: EvaluationShowIn;
   questions?: SurveyQuestion[];
   /** Las genéricas reflejan su id dentro de data (ver seed). */
   id?: string;

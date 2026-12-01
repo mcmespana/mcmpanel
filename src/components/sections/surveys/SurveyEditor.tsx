@@ -12,7 +12,15 @@ import {
   EyeOff,
   AlertTriangle,
   Users,
+  MapPin,
+  RotateCcw,
 } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import {
+  getEventEvaluationDefault,
+  hasOwnEventEvaluation,
+  questionsMatchEventDefault,
+} from '@/lib/eventEvaluationDefaults';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -44,6 +52,8 @@ import {
   TOPIC_OPTIONS,
   PLACEMENT_LABELS,
   SURVEY_CLASS_LABELS,
+  EVALUATION_HOME_AUDIENCE_LABELS,
+  type EvaluationHomeAudience,
   type PlacementType,
   type ProfileType,
   type SurveyAudience,
@@ -87,6 +97,11 @@ export function SurveyEditor({
 }: SurveyEditorProps) {
   const { toast } = useToast();
   const isGeneric = entry.surveyClass === 'generic';
+  const isEvent = entry.surveyClass === 'event';
+  // Evaluación de evento con preguntas propias en el código de la app (el
+  // Congreso M+C): el panel las conoce por el espejo `eventEvaluationDefaults`.
+  const eventId = entry.eventId ?? entry.id;
+  const hasCodeQuestions = isEvent && hasOwnEventEvaluation(eventId);
 
   const [step, setStep] = useState(0);
   const [config, setConfig] = useState<SurveyConfig>(() => ({
@@ -128,6 +143,13 @@ export function SurveyEditor({
       delete out.audience;
     } else {
       out.id = resolvedId;
+    }
+    if (!isEvent) delete out.showIn;
+    // Las preguntas que ya tiene la app en su código NO se escriben: si la app
+    // las cambia y el espejo del panel se queda atrás, las de Firebase pisarían
+    // a las nuevas (pasó con el Congreso M+C el 1-dic-2026).
+    if (hasCodeQuestions && questionsMatchEventDefault(eventId, out.questions)) {
+      delete out.questions;
     }
     return out;
   };
@@ -247,6 +269,29 @@ export function SurveyEditor({
                 <CardTitle className="text-base">Preguntas</CardTitle>
               </CardHeader>
               <CardContent>
+                {hasCodeQuestions &&
+                  !questionsMatchEventDefault(eventId, config.questions) && (
+                    <div className="mb-4 flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning sm:flex-row sm:items-center sm:justify-between">
+                      <span className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                        <span>
+                          Estas preguntas no son las que trae la app en su código. Si no las has
+                          cambiado tú a propósito, vuelve a las de la app: al guardar se dejan de
+                          escribir en Firebase y la app usa las suyas.
+                        </span>
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="flex-shrink-0"
+                        onClick={() =>
+                          patch({ questions: getEventEvaluationDefault(eventId).questions })
+                        }
+                      >
+                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Usar las de la app
+                      </Button>
+                    </div>
+                  )}
                 <QuestionsEditor
                   questions={config.questions ?? []}
                   onChange={(questions) => patch({ questions })}
@@ -263,7 +308,7 @@ export function SurveyEditor({
             </Card>
           )}
           {step === 2 && (
-            <PublishStep config={config} patch={patch} isGeneric={isGeneric} />
+            <PublishStep config={config} patch={patch} isGeneric={isGeneric} isEvent={isEvent} />
           )}
 
           {/* Navegación inferior */}
@@ -459,10 +504,12 @@ function PublishStep({
   config,
   patch,
   isGeneric,
+  isEvent,
 }: {
   config: SurveyConfig;
   patch: (p: Partial<SurveyConfig>) => void;
   isGeneric: boolean;
+  isEvent: boolean;
 }) {
   const placementType = config.placement?.type ?? 'link-only';
   const audience = config.audience ?? {};
@@ -526,6 +573,8 @@ function PublishStep({
           </div>
         </CardContent>
       </Card>
+
+      {isEvent && <EventShowInCard config={config} patch={patch} />}
 
       {isGeneric && (
         <>
@@ -688,5 +737,76 @@ function MultiToggle({
         })}
       </div>
     </div>
+  );
+}
+
+// ─── Evaluación de evento: dónde la enseña la app ────────────────────────────
+
+const HOME_AUDIENCES: EvaluationHomeAudience[] = ['subscribed', 'all', 'off'];
+
+function EventShowInCard({
+  config,
+  patch,
+}: {
+  config: SurveyConfig;
+  patch: (p: Partial<SurveyConfig>) => void;
+}) {
+  const home = config.showIn?.home ?? 'subscribed';
+  const inEvent = config.showIn?.event !== false;
+  const setShowIn = (next: { home: EvaluationHomeAudience; event: boolean }) =>
+    // Con los valores por defecto no se escribe nada: la app ya los asume.
+    patch({
+      showIn:
+        next.home === 'subscribed' && next.event
+          ? undefined
+          : { home: next.home, event: next.event },
+    });
+
+  return (
+    <Card className="bg-card/50 border-border/50">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <MapPin className="h-4 w-4" /> Dónde se muestra en la app
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="space-y-2">
+          <Label>Pantalla principal</Label>
+          <Select
+            value={home}
+            onValueChange={(v) => setShowIn({ home: v as EvaluationHomeAudience, event: inEvent })}
+          >
+            <SelectTrigger className="bg-input border-border/50">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {HOME_AUDIENCES.map((a) => (
+                <SelectItem key={a} value={a}>
+                  {EVALUATION_HOME_AUDIENCE_LABELS[a]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            «Quien sigue el evento» es quien tiene la campanita activa: entrar al evento la activa
+            sola, así que en la práctica es quien ha venido. Sale aunque el evento esté archivado.
+          </p>
+        </div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <Label>Página del evento</Label>
+            <p className="text-xs text-muted-foreground">
+              Aviso para hacerla mientras está abierta y, a quien ya la hizo, «Evaluación enviada».
+            </p>
+          </div>
+          <Switch checked={inEvent} onCheckedChange={(v) => setShowIn({ home, event: v })} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          En los dos sitios solo aparece mientras está abierta (estado y fechas de arriba) y a quien
+          aún no la ha hecho. Requiere la app con la OTA del 1-dic-2026; las versiones anteriores
+          ignoran este ajuste.
+        </p>
+      </CardContent>
+    </Card>
   );
 }
