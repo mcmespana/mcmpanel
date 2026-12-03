@@ -10,6 +10,7 @@ import {
   Bell,
   Users,
   Users2,
+  Snowflake,
   UserCog,
   ClipboardList,
   type LucideIcon,
@@ -27,6 +28,7 @@ export type SectionId =
   | 'albums'
   | 'calendars'
   | 'songs'
+  | 'navidad'
   | 'wordle'
   | 'activities'
   | 'choirs'
@@ -96,6 +98,13 @@ export const SECTION_META: Record<SectionId, SectionMeta> = {
     slug: 'cantoral',
     icon: Music,
   },
+  navidad: {
+    id: 'navidad',
+    title: 'Cantoral · Navidad',
+    description: 'Modo Navidad de MCM Cantoral',
+    slug: 'cantoral-navidad',
+    icon: Snowflake,
+  },
   wordle: {
     id: 'wordle',
     title: 'Wordle',
@@ -139,6 +148,7 @@ export const SECTION_ORDER: SectionId[] = [
   'albums',
   'calendars',
   'songs',
+  'navidad',
   'wordle',
   'activities',
   'choirs',
@@ -181,7 +191,8 @@ export function sectionHasData(jsonData: JSONData, id: SectionId): boolean {
     id === 'home' ||
     id === 'surveys' ||
     id === 'users' ||
-    id === 'choirs'
+    id === 'choirs' ||
+    id === 'navidad'
   )
     return true;
   const value = jsonData[id as keyof JSONData] as unknown;
