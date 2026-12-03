@@ -21,7 +21,8 @@ import { guardWrite } from '@/lib/firebaseRules';
  *       mode: 'navidad' | 'normal',
  *       from?: 'YYYY-MM-DD', to?: 'YYYY-MM-DD',   // fuera de la ventana: normal
  *       featuredCategory?: '<clave de songs/data>',
- *       event?: { title, place?, date?, packs: string[], liveKey?, liveTransport? },
+ *       event?: { title, place?, date?, packs: string[], liveKey?, liveTransport?,
+ *                 leadPinHash? },   // huella del «código para dirigir», nunca en claro
  *       // …y otros campos que NO son de esta pantalla (livePresets, reactions,
  *       // maintenance, minAppVersion, volumeButtons): no se tocan.
  *     }
@@ -36,6 +37,35 @@ import { guardWrite } from '@/lib/firebaseRules';
  */
 
 export const NAVIDAD_NODE = 'songs/cantoralConfig';
+
+/**
+ * Espeja `contentHash` de la app (`mcmcantoral:services/live/protocol.ts`):
+ * FNV-1a de 32 bits en base 36. **Byte a byte igual**: la app comprueba el
+ * código que teclea quien dirige contra lo que se guarda aquí.
+ */
+export function contentHash(text: string | undefined | null): string {
+  let h = 0x811c9dc5;
+  const s = text ?? '';
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+/**
+ * `songs/cantoralConfig/data/event.leadPinHash`: huella del «código para
+ * dirigir» del evento. Depende de la clave del directo, así que si esta
+ * cambia, la huella guardada deja de valer. El código no se guarda en claro.
+ * Vector fijo (calculado con la función de la app):
+ * `eventLeadHash('villancicos-2026', '1234') === '1exekay'`.
+ */
+export function eventLeadHash(liveKey: string, code: string): string {
+  return contentHash('evento:' + liveKey + ':' + code.trim());
+}
+
+/** El código para dirigir: exactamente 4 cifras. */
+export const LEAD_CODE_RE = /^\d{4}$/;
 
 export type LiveTransport = 'both' | 'local' | 'cloud';
 
@@ -58,6 +88,12 @@ export interface NavidadForm {
   liveKey: string;
   /** Vacío = que decida quien dirige al abrir el directo. */
   liveTransport: LiveTransport | '';
+  /** Huella guardada (`event.leadPinHash`); vacío = no hay código. */
+  leadPinHash: string;
+  /** `liveKey` con la que se calculó esa huella (la de Firebase al leer). */
+  leadPinForKey: string;
+  /** Código nuevo tecleado en esta sesión (nunca viene de Firebase). */
+  leadCode: string;
   /** Ids de `songs/packs`, en el orden en que se enseñan. */
   packs: string[];
 }
@@ -72,6 +108,9 @@ export const EMPTY_NAVIDAD_FORM: NavidadForm = {
   date: '',
   liveKey: '',
   liveTransport: '',
+  leadPinHash: '',
+  leadPinForKey: '',
+  leadCode: '',
   packs: [],
 };
 
@@ -127,6 +166,9 @@ export function parseNavidadForm(node: unknown): NavidadForm {
     date: str(ev.date),
     liveKey: str(ev.liveKey),
     liveTransport: t === 'both' || t === 'local' || t === 'cloud' ? t : '',
+    leadPinHash: str(ev.leadPinHash),
+    leadPinForKey: str(ev.liveKey),
+    leadCode: '',
     packs: Array.isArray(ev.packs)
       ? ev.packs.map(str).filter((p) => p.length > 0)
       : [],
@@ -136,6 +178,23 @@ export function parseNavidadForm(node: unknown): NavidadForm {
 export interface NavidadIssue {
   level: 'error' | 'warning';
   text: string;
+}
+
+/** ¿Hay una huella guardada que ya no corresponde a la clave del directo? */
+export function leadPinIsStale(form: NavidadForm): boolean {
+  return !!form.leadPinHash && form.liveKey !== form.leadPinForKey;
+}
+
+/**
+ * La huella que se escribirá: la del código nuevo si lo hay; si no, la que ya
+ * estaba, solo mientras la clave del directo siga siendo la misma; si no, nada.
+ */
+export function resolveLeadPinHash(form: NavidadForm): string {
+  if (!form.liveKey) return '';
+  if (LEAD_CODE_RE.test(form.leadCode)) {
+    return eventLeadHash(form.liveKey, form.leadCode);
+  }
+  return form.leadPinHash && !leadPinIsStale(form) ? form.leadPinHash : '';
 }
 
 /** Errores (impiden guardar) y avisos (se puede guardar) del formulario. */
@@ -156,6 +215,17 @@ export function validateNavidadForm(form: NavidadForm): NavidadIssue[] {
   }
   if (form.liveKey && !KEY_RE.test(form.liveKey)) {
     err('La clave del directo solo admite letras, números, «-» y «_».');
+  }
+  if (form.leadCode) {
+    if (!LEAD_CODE_RE.test(form.leadCode)) {
+      err('El código para dirigir tiene que ser de exactamente 4 cifras.');
+    } else if (!form.liveKey) {
+      err('El código para dirigir necesita una clave del directo.');
+    }
+  } else if (leadPinIsStale(form)) {
+    warn(
+      'Has cambiado o quitado la clave del directo: el código para dirigir actual ya no vale y se quitará al guardar. Escribe uno nuevo.',
+    );
   }
   const hasEventData =
     !!form.place ||
@@ -292,6 +362,7 @@ export function buildNavidadPatch(
   now: number = Date.now(),
 ): Record<string, unknown> {
   const orNull = (s: string) => (s ? s : null);
+  const leadPinHash = resolveLeadPinHash(form);
   const event = form.title
     ? {
         title: form.title,
@@ -300,6 +371,8 @@ export function buildNavidadPatch(
         packs: form.packs,
         ...(form.liveKey ? { liveKey: form.liveKey } : {}),
         ...(form.liveTransport ? { liveTransport: form.liveTransport } : {}),
+        // `data/event` se escribe entero: sin esto se perdería el código.
+        ...(leadPinHash ? { leadPinHash } : {}),
       }
     : null;
   return {

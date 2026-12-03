@@ -5,6 +5,7 @@ import {
   ArrowUp,
   CalendarRange,
   Info,
+  KeyRound,
   Loader2,
   Plus,
   Radio,
@@ -28,9 +29,11 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import {
+  LEAD_CODE_RE,
   LIVE_TRANSPORT_LABEL,
   effectiveModeToday,
   explainEffectiveMode,
+  leadPinIsStale,
   parseCategoryOptions,
   parseNavidadForm,
   parsePackOptions,
@@ -74,6 +77,8 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
   // cuanto se toca algo, el borrador manda hasta guardar o descartar.
   const [draft, setDraft] = useState<NavidadForm | null>(null);
   const [saving, setSaving] = useState(false);
+  // «Cambiar» el código: enseña el campo aunque ya haya uno puesto.
+  const [changingLead, setChangingLead] = useState(false);
   const form = draft ?? remote;
   const dirty = draft !== null;
   const edit = (patch: Partial<NavidadForm>) => setDraft({ ...form, ...patch });
@@ -90,6 +95,9 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
   const unselected = packOptions.filter((p) => !form.packs.includes(p.id));
   const featuredKnown = categories.some((c) => c.key === form.featuredCategory);
   const featured = categories.find((c) => c.key === form.featuredCategory);
+  const hasLeadCode = !!form.leadPinHash && !leadPinIsStale(form);
+  const showLeadInput = !hasLeadCode || changingLead;
+  const leadCodeInvalid = !!form.leadCode && !LEAD_CODE_RE.test(form.leadCode);
 
   const movePack = (index: number, delta: -1 | 1) => {
     const next = [...form.packs];
@@ -107,6 +115,7 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
         (configNode as Record<string, unknown> | undefined)?.updatedAt,
       );
       setDraft(null);
+      setChangingLead(false);
       toast({
         title: 'Guardado',
         description: form.enabled
@@ -148,7 +157,9 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
               </li>
               <li>
                 Aparece <strong>«Unirme al directo»</strong>, a un toque, con la
-                clave del directo del evento.
+                clave del directo del evento. Quien tenga el{' '}
+                <strong>código para dirigir</strong> lo abre y lo dirige desde
+                «Dirigir»; quien sigue no necesita nada.
               </li>
               <li>
                 La <strong>categoría destacada</strong> (Navidad, con sus
@@ -374,6 +385,98 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
               La clave identifica el directo del evento: la gente que pulsa
               «Unirme» entra en él sin teclear nada.
             </p>
+
+            <div className="space-y-1.5 rounded-md border border-border p-3">
+              <Label
+                htmlFor="navidad-leadcode"
+                className="flex items-center gap-2"
+              >
+                <KeyRound className="h-4 w-4" /> Código para dirigir
+              </Label>
+              {!form.liveKey ? (
+                <>
+                  <Input id="navidad-leadcode" disabled placeholder="----" />
+                  <p className="text-xs text-muted-foreground">
+                    Hace falta una clave del directo para poder poner un código.
+                  </p>
+                </>
+              ) : (
+                <>
+                  {hasLeadCode && !changingLead && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">Hay un código puesto</Badge>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setChangingLead(true)}
+                      >
+                        Cambiar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => edit({ leadPinHash: '', leadCode: '' })}
+                      >
+                        Quitar
+                      </Button>
+                    </div>
+                  )}
+                  {showLeadInput && (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="navidad-leadcode"
+                        className="w-28 font-mono tracking-widest"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={4}
+                        placeholder="0000"
+                        value={form.leadCode}
+                        aria-invalid={leadCodeInvalid}
+                        onChange={(e) =>
+                          edit({
+                            leadCode: e.target.value.replace(/\D/g, '').slice(0, 4),
+                          })
+                        }
+                      />
+                      {changingLead && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setChangingLead(false);
+                            edit({ leadCode: '' });
+                          }}
+                        >
+                          Cancelar
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {leadCodeInvalid && (
+                    <p className="text-xs text-destructive">
+                      Tiene que ser de exactamente 4 cifras.
+                    </p>
+                  )}
+                  {!hasLeadCode && !form.leadCode && form.leadPinHash && (
+                    <p className="text-xs text-amber-500">
+                      El código anterior ya no vale con esta clave: escribe uno
+                      nuevo (si no, se quitará al guardar).
+                    </p>
+                  )}
+                </>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Quien lo escriba en la app abre y dirige el directo del evento.
+                Quien sigue no necesita nada. Díselo solo a quienes vayan a
+                dirigir.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Solo se guarda su huella (<code>event.leadPinHash</code>), nunca
+                el código: por eso no se puede volver a ver, solo cambiar o
+                quitar. Si cambias la clave del directo, hay que poner el código
+                otra vez.
+              </p>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -569,7 +672,11 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
       )}
       <div className="sticky bottom-4 flex justify-end gap-2">
         {dirty && (
-          <Button variant="outline" disabled={saving} onClick={() => setDraft(null)}>
+          <Button variant="outline" disabled={saving} onClick={() => {
+              setDraft(null);
+              setChangingLead(false);
+            }}
+          >
             Descartar cambios
           </Button>
         )}
