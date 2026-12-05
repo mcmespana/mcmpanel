@@ -36,6 +36,7 @@ const ActivitiesSection = lazy(() => import('./sections/ActivitiesSection').then
 const NotificationsSection = lazy(() => import('./sections/NotificationsSection').then((m) => ({ default: m.NotificationsSection })));
 const SurveysSection = lazy(() => import('./sections/SurveysSection').then((m) => ({ default: m.SurveysSection })));
 const NavidadSection = lazy(() => import('./sections/NavidadSection').then((m) => ({ default: m.NavidadSection })));
+const CantoralAdminCodesSection = lazy(() => import('./sections/CantoralAdminCodesSection').then((m) => ({ default: m.CantoralAdminCodesSection })));
 const ChoirsSection = lazy(() => import('./sections/ChoirsSection').then((m) => ({ default: m.ChoirsSection })));
 const UsersSection = lazy(() => import('./sections/UsersSection').then((m) => ({ default: m.UsersSection })));
 const ProfileConfigSection = lazy(() => import('./sections/ProfileConfigSection').then((m) => ({ default: m.ProfileConfigSection })));
@@ -477,6 +478,8 @@ export function JSONManager() {
         return <SurveysSection />;
       case 'navidad':
         return <NavidadSection songs={jsonData!.songs} />;
+      case 'cantoralAdmin':
+        return <CantoralAdminCodesSection />;
       case 'choirs':
         return <ChoirsSection />;
       case 'users':
