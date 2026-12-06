@@ -115,7 +115,7 @@ Reglas de oro al tocar datos:
 
 ```bash
 npm run dev        # desarrollo (localhost:8080)
-npm run lint       # ESLint
+npm run lint       # oxlint (.oxlintrc.json; sustituye a ESLint desde el 06/12/2026)
 npm run typecheck  # tsc --noEmit (vite build usa SWC y no comprueba tipos)
 npm run build      # build de producción (vite build)
 npm run preview    # smoke test del build

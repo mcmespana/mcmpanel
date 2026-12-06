@@ -19,7 +19,7 @@ Copia las variables `VITE_*` de Firebase a un `.env.local` (ver
 
 ```sh
 npm run dev        # desarrollo (localhost:8080)
-npm run lint       # ESLint
+npm run lint       # oxlint (.oxlintrc.json; sustituye a ESLint desde el 06/12/2026)
 npm run typecheck  # tsc --noEmit
 npm run build      # build de producción (vite build)
 npm run preview    # smoke test del build
