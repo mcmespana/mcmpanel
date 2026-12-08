@@ -22,6 +22,7 @@ import {
 } from '@/lib/firebaseRules';
 import { FirebaseRulesErrorDialog } from './FirebaseRulesErrorDialog';
 import { cn } from '@/lib/utils';
+import { buildSongsWrites } from '@/lib/songsWrites';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SECTION_META, pathForSection, sectionForPath, type SectionId } from '@/lib/sections';
 
@@ -92,6 +93,11 @@ export function JSONManager() {
   const saveTimer = useRef<number | null>(null);
   const { toast } = useToast();
   const pendingUpdates = useRef<Record<string, any>>({});
+  // `songs` tal y como está en Firebase ahora, SIN las ediciones pendientes de
+  // la sección Cantoral. Cantoral · Navidad lee de aquí: si leyera de
+  // `jsonData.songs` (que lleva encima la copia pendiente) enseñaría el bloque
+  // del evento viejo aunque Firebase ya tenga el nuevo.
+  const remoteSongs = useRef<any>(undefined);
   // B4: rutas Firebase concretas que el admin editó dentro de Actividades/Jubileo
   // (p. ej. 'activities/visitapapa26/compartiendo'). Se escriben con update()
   // granular en vez de pisar todo /activities. Ver src/lib/activityWrites.ts.
@@ -159,6 +165,7 @@ export function JSONManager() {
           // `undefined`: `sectionHasData` distingue "no hay nada" de "hay algo".
           if (value === null || value === undefined) delete remote[key];
           else remote[key] = value;
+          if (key === 'songs') remoteSongs.current = value ?? undefined;
           publish(key);
         },
         (err) => {
@@ -311,6 +318,19 @@ export function JSONManager() {
               set(ref(db, '/wordle/updatedAt'), value['updatedAt']),
             );
           }
+        }
+        continue;
+      }
+      if (key === 'songs') {
+        // `/songs` también lo gobiernan Cantoral · Navidad (`cantoralConfig`) y
+        // el repo del cantoral (`packs`, `tags`, `editor`). Un `set()` de nodo
+        // completo con la copia de la pestaña los devolvía a su versión vieja.
+        // Se escriben solo las claves de esta sección. Ver src/lib/songsWrites.ts.
+        const songsWrites = buildSongsWrites(value);
+        if (Object.keys(songsWrites).length > 0) {
+          await guardWrite(Object.keys(songsWrites).join(', '), 'Cantoral', () =>
+            update(ref(db, '/'), songsWrites),
+          );
         }
         continue;
       }
@@ -477,7 +497,8 @@ export function JSONManager() {
       case 'surveys':
         return <SurveysSection />;
       case 'navidad':
-        return <NavidadSection songs={jsonData!.songs} />;
+        // Siempre lo remoto: ver `remoteSongs`.
+        return <NavidadSection songs={remoteSongs.current ?? jsonData!.songs} />;
       case 'cantoralAdmin':
         return <CantoralAdminCodesSection />;
       case 'choirs':

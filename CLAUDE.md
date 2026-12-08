@@ -107,6 +107,7 @@ Reglas de oro al tocar datos:
     de los dispositivos) y `app/evaluationConfig` (lo gestiona Encuestas) NO se
     tocan. Antes se borraban en cada guardado de la sección App.
   - `/wordle`: solo `daily-words` y `updatedAt`.
+  - `/songs`: solo las claves de la sección Cantoral (`data`, `ediciones`, `solicitudes`, `fallitos`, `updatedAt`), con `update()` multi-path (`src/lib/songsWrites.ts`). **Nunca** `cantoralConfig` (lo gobierna Cantoral · Navidad), `packs`, `tags` ni `editor`: el `set('/songs')` anterior devolvía el bloque del evento y los packs a su versión vieja de la pestaña (8-dic-2026). Cantoral · Navidad lee `songs` **sin** las ediciones pendientes (`remoteSongs` en `JSONManager`).
   - Coros, Encuestas, Usuarios y Cantoral · Contraseñas no pasan por aquí: escriben granular por su
     cuenta. Las notificaciones silenciosas tampoco: van por `api/notifications/silent.ts`.
   Si añades una sección cuyo nodo comparta árbol con escrituras de la app,
