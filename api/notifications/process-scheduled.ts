@@ -40,8 +40,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const raw = await firebaseGet<Record<string, ScheduledNotification>>('/scheduledNotifications');
+    // Solo las pendientes: Firebase filtra en el servidor, así que no se baja
+    // (ni se parsea) el histórico de enviadas, que crece sin parar. Sin
+    // `.indexOn: status` en las reglas filtra igual, solo avisa en el log.
+    const raw = await firebaseGet<Record<string, ScheduledNotification>>(
+      '/scheduledNotifications',
+      `orderBy=${encodeURIComponent('"status"')}&equalTo=${encodeURIComponent('"scheduled"')}`,
+    );
     const all = raw && typeof raw === 'object' ? Object.values(raw) : [];
+    if (all.length === 0) {
+      res.json({ checked: 0, due: 0, processed: [] });
+      return;
+    }
 
     const now = Date.now();
     const due = all.filter(
