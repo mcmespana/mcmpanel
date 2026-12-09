@@ -10,8 +10,6 @@ import {
   Bell,
   Users,
   Users2,
-  Snowflake,
-  KeyRound,
   UserCog,
   ClipboardList,
   type LucideIcon,
@@ -29,8 +27,6 @@ export type SectionId =
   | 'albums'
   | 'calendars'
   | 'songs'
-  | 'navidad'
-  | 'cantoralAdmin'
   | 'wordle'
   | 'activities'
   | 'choirs'
@@ -96,23 +92,9 @@ export const SECTION_META: Record<SectionId, SectionMeta> = {
   songs: {
     id: 'songs',
     title: 'Cantoral',
-    description: 'Canciones y repertorio',
+    description: 'MCM Cantoral: Navidad, contraseñas, revisión',
     slug: 'cantoral',
     icon: Music,
-  },
-  navidad: {
-    id: 'navidad',
-    title: 'Cantoral · Navidad',
-    description: 'Modo Navidad de MCM Cantoral',
-    slug: 'cantoral-navidad',
-    icon: Snowflake,
-  },
-  cantoralAdmin: {
-    id: 'cantoralAdmin',
-    title: 'Cantoral · Contraseñas',
-    description: 'Contraseñas de edición de MCM Cantoral',
-    slug: 'cantoral-contrasenas',
-    icon: KeyRound,
   },
   wordle: {
     id: 'wordle',
@@ -157,8 +139,6 @@ export const SECTION_ORDER: SectionId[] = [
   'albums',
   'calendars',
   'songs',
-  'navidad',
-  'cantoralAdmin',
   'wordle',
   'activities',
   'choirs',
@@ -175,6 +155,10 @@ const SLUG_TO_SECTION: Record<string, SectionId> = Object.values(SECTION_META).r
   },
   {} as Record<string, SectionId>,
 );
+// Enlaces viejos: «Cantoral · Navidad» y «Cantoral · Contraseñas» eran
+// secciones sueltas; ahora son pestañas de «Cantoral» (`/cantoral/<pestaña>`).
+SLUG_TO_SECTION['cantoral-navidad'] = 'songs';
+SLUG_TO_SECTION['cantoral-contrasenas'] = 'songs';
 
 /** Resolve the URL path (`/notificaciones`) for a section. */
 export function pathForSection(id: SectionId): string {
@@ -202,8 +186,7 @@ export function sectionHasData(jsonData: JSONData, id: SectionId): boolean {
     id === 'surveys' ||
     id === 'users' ||
     id === 'choirs' ||
-    id === 'navidad' ||
-    id === 'cantoralAdmin'
+    id === 'songs'
   )
     return true;
   const value = jsonData[id as keyof JSONData] as unknown;

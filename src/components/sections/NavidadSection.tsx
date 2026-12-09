@@ -4,8 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarRange,
-  Info,
-  KeyRound,
+    KeyRound,
   Loader2,
   Plus,
   Radio,
@@ -13,7 +12,6 @@ import {
   Snowflake,
   X,
 } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -136,67 +134,27 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
   return (
     <div className="space-y-6">
       {/* ─── Qué es ───────────────────────────────────────────────────── */}
-      <Alert className="border-primary/40 bg-primary/5">
-        <Info className="h-4 w-4" />
-        <AlertTitle>¿Qué es el modo Navidad en MCM Cantoral?</AlertTitle>
-        <AlertDescription className="space-y-3 text-sm">
-          <p>
-            Es el modo de <strong>MCM Cantoral</strong> (la app solo del cantoral)
-            para una jornada de villancicos, como los{' '}
-            <strong>Villancicos Solidarios del 19 de diciembre de 2026</strong>:
-            ese día la app deja de ser «el cantoral» y pasa a ser la herramienta
-            de la jornada, para cantar siguiendo al maestro.
-          </p>
-          <div>
-            <p className="font-medium">Cuando está encendido, en la app:</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              <li>
-                <strong>Inicio</strong> enseña una tarjeta del evento: título,
-                sitio, fecha y sus <strong>bloques</strong> (los repertorios de
-                una hora).
-              </li>
-              <li>
-                Aparece <strong>«Unirme al directo»</strong>, a un toque, con la
-                clave del directo del evento. Quien tenga el{' '}
-                <strong>código para dirigir</strong> lo abre y lo dirige desde
-                «Dirigir»; quien sigue no necesita nada.
-              </li>
-              <li>
-                La <strong>categoría destacada</strong> (Navidad, con sus
-                subcategorías) pasa a ser la primera del cantoral.
-              </li>
-            </ul>
-          </div>
-          <div>
-            <p className="font-medium">Lo que no cambia:</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              <li>
-                Todo el cantoral sigue ahí y la app sigue funcionando{' '}
-                <strong>sin internet</strong>.
-              </li>
-              <li>
-                No hace falta publicar una versión nueva: llega a los móviles
-                cuando la app actualiza su catálogo (al abrirla con internet).
-              </li>
-            </ul>
-          </div>
-          <div>
-            <p className="font-medium">Cuándo se apaga:</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              <li>
-                <strong>Solo</strong> cuando pasa la fecha «Hasta» (vuelve sola
-                al modo normal) o cuando apagas el interruptor.
-              </li>
-            </ul>
-          </div>
-          <p className="rounded-md border border-border bg-background/60 p-2">
-            <strong>A quién le afecta:</strong> hoy, a{' '}
-            <strong>todas las personas que usen MCM Cantoral</strong>. Más
-            adelante se valorará que solo lo vea la gente del{' '}
-            <strong>Coro Consolación Castellón</strong>.
-          </p>
-        </AlertDescription>
-      </Alert>
+      <details className="rounded-lg border border-border/40 bg-muted/30 p-3 text-xs text-muted-foreground">
+        <summary className="cursor-pointer select-none">
+          Convierte MCM Cantoral en la herramienta de una jornada de villancicos.{' '}
+          <span className="text-foreground">Qué cambia en la app</span>
+        </summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          <li>
+            <strong>Inicio</strong> enseña la tarjeta del evento con sus bloques y
+            «Unirme al directo» a un toque.
+          </li>
+          <li>La categoría destacada pasa a ser la primera del cantoral.</li>
+          <li>
+            Todo lo demás sigue igual, también sin internet. Llega sin publicar
+            versión, cuando la app actualiza el catálogo.
+          </li>
+          <li>
+            Se apaga solo al pasar «Hasta», o con el interruptor. Hoy afecta a
+            todas las personas que usan MCM Cantoral.
+          </li>
+        </ul>
+      </details>
 
       {/* ─── Estado ───────────────────────────────────────────────────── */}
       <Card className={active ? 'tech-glow' : undefined}>
@@ -466,15 +424,9 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
                 </>
               )}
               <p className="text-xs text-muted-foreground">
-                Quien lo escriba en la app abre y dirige el directo del evento.
-                Quien sigue no necesita nada. Díselo solo a quienes vayan a
-                dirigir.
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Solo se guarda su huella (<code>event.leadPinHash</code>), nunca
-                el código: por eso no se puede volver a ver, solo cambiar o
-                quitar. Si cambias la clave del directo, hay que poner el código
-                otra vez.
+                Para quien dirige; quien sigue no necesita nada. Solo se guarda
+                su huella, así que no se puede volver a ver. Si cambias la clave
+                del directo, hay que ponerlo otra vez.
               </p>
             </div>
           </CardContent>
@@ -501,10 +453,8 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                Los de 2026 aún no existen: <strong>sirven los del año pasado</strong>{' '}
-                de forma temporal. El orden de abajo es el que se enseña en
-                Inicio. Si no eliges ninguno, la app enseña{' '}
-                <strong>todos</strong> los de <code>songs/packs</code>.
+                Este orden es el de Inicio. Sin ninguno elegido, la app enseña
+                todos los de <code className="font-mono">songs/packs</code>.
               </p>
 
               <div>

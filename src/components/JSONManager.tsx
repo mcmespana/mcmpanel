@@ -23,6 +23,7 @@ import {
 import { FirebaseRulesErrorDialog } from './FirebaseRulesErrorDialog';
 import { cn } from '@/lib/utils';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useCantoralReview } from '@/hooks/useCantoralReview';
 import { SECTION_META, pathForSection, sectionForPath, type SectionId } from '@/lib/sections';
 
 // Cada sección se carga en su propio chunk: el admin solo ve una a la vez, y
@@ -30,13 +31,11 @@ import { SECTION_META, pathForSection, sectionForPath, type SectionId } from '@/
 const AlbumsSection = lazy(() => import('./sections/AlbumsSection').then((m) => ({ default: m.AlbumsSection })));
 const AppSection = lazy(() => import('./sections/AppSection').then((m) => ({ default: m.AppSection })));
 const CalendarsSection = lazy(() => import('./sections/CalendarsSection').then((m) => ({ default: m.CalendarsSection })));
-const SongsSection = lazy(() => import('./sections/SongsSection').then((m) => ({ default: m.SongsSection })));
+const CantoralSection = lazy(() => import('./sections/CantoralSection').then((m) => ({ default: m.CantoralSection })));
 const WordleSection = lazy(() => import('./sections/WordleSection').then((m) => ({ default: m.WordleSection })));
 const ActivitiesSection = lazy(() => import('./sections/ActivitiesSection').then((m) => ({ default: m.ActivitiesSection })));
 const NotificationsSection = lazy(() => import('./sections/NotificationsSection').then((m) => ({ default: m.NotificationsSection })));
 const SurveysSection = lazy(() => import('./sections/SurveysSection').then((m) => ({ default: m.SurveysSection })));
-const NavidadSection = lazy(() => import('./sections/NavidadSection').then((m) => ({ default: m.NavidadSection })));
-const CantoralAdminCodesSection = lazy(() => import('./sections/CantoralAdminCodesSection').then((m) => ({ default: m.CantoralAdminCodesSection })));
 const ChoirsSection = lazy(() => import('./sections/ChoirsSection').then((m) => ({ default: m.ChoirsSection })));
 const UsersSection = lazy(() => import('./sections/UsersSection').then((m) => ({ default: m.UsersSection })));
 const ProfileConfigSection = lazy(() => import('./sections/ProfileConfigSection').then((m) => ({ default: m.ProfileConfigSection })));
@@ -227,6 +226,8 @@ export function JSONManager() {
   };
 
   const appReviewActive = !!jsonData?.profileConfig?.data?.global?.appReviewMode;
+  // Modo revisión de MCM Cantoral: independiente del de MCM App.
+  const cantoralReview = useCantoralReview(jsonData?.songs);
 
   const handleToggleAppReview = (next: boolean) => {
     const currentData = jsonData?.profileConfig?.data ?? SEED_PROFILE_CONFIG;
@@ -442,7 +443,7 @@ export function JSONManager() {
       case 'calendars':
         return <CalendarsSection data={jsonData!.calendars} onUpdate={(data) => updateSectionData('calendars', data)} />;
       case 'songs':
-        return <SongsSection data={jsonData!.songs} onUpdate={(data) => updateSectionData('songs', data)} />;
+        return <CantoralSection songs={jsonData!.songs} />;
       case 'wordle':
         return <WordleSection data={jsonData!.wordle} onUpdate={(data) => updateSectionData('wordle', data)} />;
       case 'activities': {
@@ -476,10 +477,6 @@ export function JSONManager() {
         return <NotificationsSection />;
       case 'surveys':
         return <SurveysSection />;
-      case 'navidad':
-        return <NavidadSection songs={jsonData!.songs} />;
-      case 'cantoralAdmin':
-        return <CantoralAdminCodesSection />;
       case 'choirs':
         return <ChoirsSection />;
       case 'users':
@@ -513,6 +510,9 @@ export function JSONManager() {
           dirty={dirty}
           appReviewMode={appReviewActive}
           onToggleAppReviewMode={handleToggleAppReview}
+          cantoralReviewMode={cantoralReview.enabled}
+          cantoralReviewBusy={cantoralReview.busy}
+          onToggleCantoralReviewMode={(next) => void cantoralReview.setEnabled(next)}
         />
 
         <div className="flex-1 flex flex-col min-w-0">
@@ -580,10 +580,22 @@ export function JSONManager() {
               type="button"
               onClick={() => handleToggleAppReview(false)}
               className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-warning/15 hover:bg-warning/25 border-b border-warning/40 transition-colors text-warning text-xs sm:text-sm font-semibold"
-              title="Desactivar Modo revisión de app"
+              title="Desactivar Modo revisión de MCM App"
             >
               <ShieldAlert className="w-4 h-4 animate-pulse-subtle" />
-              <span>Modo revisión ACTIVO · Cantoral y Comunica ocultos · toca para desactivar</span>
+              <span>Revisión de MCM App ACTIVA · Cantoral y Comunica ocultos · toca para desactivar</span>
+            </button>
+          )}
+          {cantoralReview.enabled && (
+            <button
+              type="button"
+              disabled={cantoralReview.busy}
+              onClick={() => void cantoralReview.setEnabled(false)}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-warning/15 hover:bg-warning/25 border-b border-warning/40 transition-colors text-warning text-xs sm:text-sm font-semibold"
+              title="Desactivar Modo revisión de MCM Cantoral"
+            >
+              <ShieldAlert className="w-4 h-4 animate-pulse-subtle" />
+              <span>Revisión de MCM Cantoral ACTIVA · solo canciones de la Consolación · toca para desactivar</span>
             </button>
           )}
 
