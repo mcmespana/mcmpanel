@@ -4,8 +4,9 @@ import {
   CheckCircle, Trash2, BarChart3, AlertTriangle,
   Monitor, Apple, Loader2, RefreshCw, Megaphone,
   CalendarClock, XCircle, Ban, Plus, X, MousePointerClick,
-  ChevronDown, Settings2, BellOff, Pencil,
+  ChevronDown, Settings2, BellOff, Pencil, Lock,
 } from 'lucide-react';
+import { isRestrictedAccess } from '@/lib/eventAccess';
 import { ImageUploadCropper } from '@/components/ui/ImageUploadCropper';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -384,7 +385,7 @@ export function NotificationsSection() {
   // Eventos declarados en /activities (+ legacy /jubileo), para que el selector
   // de evento los muestre aunque aún no tengan ningún suscriptor en /pushTokens.
   const [activityEvents, setActivityEvents] = useState<
-    { id: string; title: string | null }[]
+    { id: string; title: string | null; restricted?: boolean }[]
   >([]);
   const { toast } = useToast();
 
@@ -463,17 +464,20 @@ export function NotificationsSection() {
     const actRef = ref(db, '/activities');
     const unsub = onValue(actRef, (snap) => {
       const val = snap.val();
-      const events: { id: string; title: string | null }[] = [];
+      const events: { id: string; title: string | null; restricted?: boolean }[] = [];
       if (val && typeof val === 'object') {
         for (const [id, node] of Object.entries(val)) {
           if (id === '_meta') continue;
-          const title =
+          const meta =
             node && typeof node === 'object'
-              ? (node as { _meta?: { title?: unknown } })._meta?.title
+              ? (node as { _meta?: { title?: unknown; access?: unknown } })._meta
               : undefined;
+          const title = meta?.title;
           events.push({
             id,
             title: typeof title === 'string' && title.trim() ? title : null,
+            // Evento solo para inscritos (`_meta.access`, PLAN_EVENTOS_RESTRINGIDOS).
+            restricted: isRestrictedAccess(meta?.access),
           });
         }
       }
@@ -1226,6 +1230,18 @@ export function NotificationsSection() {
                         {form.customAppLink && <p className="text-xs text-primary">{APP_LINK_NOTICE}</p>}
                       </>
                     )}
+                    {form.routeChoice === EVENT_ROUTE &&
+                      form.routeEventId &&
+                      activityEvents.some((e) => e.id === form.routeEventId && e.restricted) &&
+                      form.audEventId.trim() !== form.routeEventId && (
+                        <p className="flex gap-1.5 text-xs text-warning">
+                          <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>
+                            Solo podrán abrirlo los inscritos; quizá quieras mandarlo a los suscritos del
+                            evento.
+                          </span>
+                        </p>
+                      )}
                     {form.routeChoice === EVENT_ROUTE && form.ignoredRoute && (
                       <p className="text-xs text-warning">
                         ⚠️ Esta notificación traía también la ruta <span className="font-mono">{form.ignoredRoute}</span>.

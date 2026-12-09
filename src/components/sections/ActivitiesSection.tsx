@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
-import { Plus, ArrowLeft, Eye, EyeOff, Settings2, Zap, Archive, Code2, Save, X, Info } from 'lucide-react';
+import { Plus, ArrowLeft, Eye, EyeOff, Settings2, Zap, Archive, Code2, Save, X, Info, Lock } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/select';
 import { ImageUploadCropper } from '@/components/ui/ImageUploadCropper';
 import { heroSvgProblem, previewHeroSvgSrc } from '@/lib/heroSvg';
+import { isRestrictedAccess, parseEventAccess, type EventAccess } from '@/lib/eventAccess';
+import { EventAccessBlock } from './activities/EventAccessBlock';
 import { AppsSubsection } from './activities/AppsSubsection';
 import { CompartiendoSubsection } from './activities/CompartiendoSubsection';
 import { ContactosSubsection } from './activities/ContactosSubsection';
@@ -42,6 +44,8 @@ interface EventMeta {
   heroImageUrl?: string;
   /** Logo dibujado con código (SVG como texto); se usa si no hay imagen subida. */
   heroSvg?: string;
+  /** Evento solo para inscritos (PLAN_EVENTOS_RESTRINGIDOS §2.1). Ver src/lib/eventAccess.ts. */
+  access?: EventAccess;
   updatedAt?: string;
 }
 
@@ -452,6 +456,12 @@ export function ActivitiesSection({ data, onUpdate }: ActivitiesSectionProps) {
                 Archivado
               </Badge>
             )}
+            {isRestrictedAccess(eventMeta.access) && (
+              <Badge variant="outline" className="shrink-0 gap-1">
+                <Lock className="w-3 h-3" />
+                {parseEventAccess(eventMeta.access)?.mode === 'strict' ? 'Solo inscritos · invisible' : 'Solo inscritos'}
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -614,6 +624,14 @@ export function ActivitiesSection({ data, onUpdate }: ActivitiesSectionProps) {
                 </div>
               )}
             </div>
+
+            {/* Acceso al evento: abierto / solo inscritos con aviso / invisible.
+                Escribe `_meta.access` por el camino de siempre. */}
+            <EventAccessBlock
+              eventId={selectedActivity}
+              raw={eventMeta.access}
+              onChange={(access) => handleEventMetaUpdate({ access })}
+            />
           </div>
 
           {/* Shortcut: make this the global active event */}
@@ -827,8 +845,16 @@ export function ActivitiesSection({ data, onUpdate }: ActivitiesSectionProps) {
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-xl font-semibold">
-                      {meta.title || activityId}
+                    <h3 className="text-xl font-semibold flex items-center gap-2 min-w-0">
+                      {isRestrictedAccess(meta.access) && (
+                        <Lock
+                          className="w-4 h-4 shrink-0 text-muted-foreground"
+                          aria-label="Solo inscritos"
+                        >
+                          <title>Solo inscritos</title>
+                        </Lock>
+                      )}
+                      <span className="truncate">{meta.title || activityId}</span>
                     </h3>
                     <div className="flex flex-col items-end gap-1 shrink-0">
                       {isGlobalActive && (
