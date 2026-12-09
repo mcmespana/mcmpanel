@@ -64,10 +64,12 @@ export function getFirebaseDbUrl(): string {
 const FIREBASE_DB_SECRET = process.env.FIREBASE_DB_SECRET || '';
 
 /** `<url><path>.json` con el `?auth=` puesto si hay secret. */
-function dbUrl(path: string): string {
+function dbUrl(path: string, query = ''): string {
+  const params: string[] = [];
+  if (FIREBASE_DB_SECRET) params.push(`auth=${encodeURIComponent(FIREBASE_DB_SECRET)}`);
+  if (query) params.push(query);
   const base = `${FIREBASE_DB_URL}${path}.json`;
-  if (!FIREBASE_DB_SECRET) return base;
-  return `${base}?auth=${encodeURIComponent(FIREBASE_DB_SECRET)}`;
+  return params.length ? `${base}?${params.join('&')}` : base;
 }
 
 /**
@@ -89,8 +91,12 @@ function describeFailure(op: string, path: string, status: number): string {
   return `Firebase ${op} ${path} failed: ${status}`;
 }
 
-export async function firebaseGet<T = unknown>(path: string): Promise<T | null> {
-  const res = await fetch(dbUrl(path));
+/**
+ * `query` son parámetros REST ya codificados (p. ej. un `orderBy`/`equalTo`
+ * para que Firebase filtre y no baje el nodo entero).
+ */
+export async function firebaseGet<T = unknown>(path: string, query = ''): Promise<T | null> {
+  const res = await fetch(dbUrl(path, query));
   if (!res.ok) throw new Error(describeFailure('GET', path, res.status));
   return res.json() as Promise<T | null>;
 }
