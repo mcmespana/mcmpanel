@@ -2,14 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
-  Info,
   KeyRound,
   Loader2,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { onValue, ref } from 'firebase/database';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -250,30 +248,13 @@ export function CantoralAdminCodesSection() {
   return (
     <div className="space-y-6">
       {/* ─── Qué es ───────────────────────────────────────────────────── */}
-      <Alert className="border-primary/40 bg-primary/5">
-        <Info className="h-4 w-4" />
-        <AlertTitle>Contraseñas de edición de MCM Cantoral</AlertTitle>
-        <AlertDescription className="space-y-2 text-sm">
-          <p>
-            Solo para la app <strong>MCM Cantoral</strong>, que no tiene login:
-            quien escribe una de estas contraseñas en{' '}
-            <strong>Ajustes → «Soy administrador»</strong> puede editar
-            canciones. Da igual mayúsculas o minúsculas y los espacios de los
-            extremos.
-          </p>
-          <p>
-            <strong>Al caducar o borrar una contraseña</strong>, quienes
-            entraron con ella dejan de ser administradores{' '}
-            <strong>en menos de una hora</strong>. Cambiarla no echa a nadie:
-            quien ya entró sigue dentro; para echarle, bórrala.
-          </p>
-          <p className="text-muted-foreground">
-            El <strong>código para dirigir</strong> el evento (en «Cantoral ·
-            Navidad») también hace administrador hasta el día siguiente al
-            evento. Ese no se gestiona aquí.
-          </p>
-        </AlertDescription>
-      </Alert>
+      <p className="rounded-lg border border-border/40 bg-muted/30 p-3 text-xs text-muted-foreground">
+        Quien escribe una en MCM Cantoral (Ajustes → «Soy administrador») puede
+        editar canciones; da igual mayúsculas o minúsculas. Al caducar o borrarla,
+        quien entró con ella deja de ser administrador en menos de una hora;
+        cambiarla no echa a nadie. El código para dirigir el evento va en la
+        pestaña Navidad.
+      </p>
 
       {/* ─── Lista ────────────────────────────────────────────────────── */}
       <Card>
