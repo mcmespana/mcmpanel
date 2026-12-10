@@ -276,6 +276,10 @@ export function JSONManager() {
 
     const entries = Object.entries(updatesSnapshot);
     for (const [key, value] of entries) {
+      // `/songs` NUNCA por aquí: un set() de nodo completo devolvía Navidad,
+      // packs y la revisión a la copia vieja de la pestaña. Las canciones las
+      // escribe el gestor del cantoral y cantoralConfig, sus pestañas (granular).
+      if (key === 'songs') continue;
       // Actividades/Jubileo ya se escribieron granularmente arriba (si hubo
       // rutas). Evitamos el `set()` de nodo completo que reintroduciría el
       // clobber. Si NO hubo rutas (fallback), caemos al `set()` de siempre.
