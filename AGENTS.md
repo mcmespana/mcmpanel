@@ -13,4 +13,4 @@ Notas rápidas:
 - **Contratos de datos con la app**: viven en el repo `mcmapp`
   (`docs/contratos/*` y `docs/funcionalidades/EVENTOS.md`). Si cambias un
   formato, actualiza el contrato.
-- **Verificación antes de push**: `npm run lint && npm run typecheck && npm run build`.
+- **Verificación antes de push**: `npm run lint && npm run typecheck && npm test && npm run build`.
