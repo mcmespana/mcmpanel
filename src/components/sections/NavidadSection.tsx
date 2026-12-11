@@ -26,17 +26,26 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
+import { useChoirOptions } from '@/hooks/useChoirOptions';
 import {
   LEAD_CODE_RE,
   LIVE_TRANSPORT_LABEL,
+  buildEventOptions,
+  editionPacks,
   effectiveModeToday,
+  effectivePackIds,
   explainEffectiveMode,
+  homePreviewLine,
   leadPinIsStale,
   parseCategoryOptions,
   parseNavidadForm,
   parsePackOptions,
+  proposeEventTitle,
   saveNavidadConfig,
+  slugify,
   validateNavidadForm,
+  withEdition,
+  yearOptions,
   type LiveTransport,
   type NavidadForm,
 } from '@/lib/cantoralNavidad';
@@ -47,6 +56,8 @@ interface NavidadSectionProps {
 }
 
 const NONE = '__none__';
+/** «Otro…» en los desplegables de evento y coro: pasa a texto libre. */
+const OTHER = '__other__';
 
 /** «sáb 19 dic» de un `YYYY-MM-DD` (igual que Inicio en la app). */
 function shortDate(iso: string): string {
@@ -55,6 +66,23 @@ function shortDate(iso: string): string {
   const days = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   return `${days[new Date(y, m - 1, d).getDay()]} ${d} ${months[m - 1]}`;
+}
+
+/** «Evento 2026 · sáb 19 dic · 12 canciones · 25 min» de un pack. */
+function packMeta(p: {
+  event: string;
+  date: string;
+  songs: number;
+  minutes: number;
+}): string {
+  return [
+    p.event,
+    p.date && shortDate(p.date),
+    `${p.songs} canciones`,
+    p.minutes > 0 && `${p.minutes} min`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /**
@@ -70,6 +98,8 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
   const remote = useMemo(() => parseNavidadForm(configNode), [configNode]);
   const packOptions = useMemo(() => parsePackOptions(node?.packs), [node?.packs]);
   const categories = useMemo(() => parseCategoryOptions(songs), [songs]);
+  const events = useMemo(() => buildEventOptions(packOptions), [packOptions]);
+  const choirs = useChoirOptions();
 
   // Sin edición en curso se enseña lo remoto (y se actualiza en directo); en
   // cuanto se toca algo, el borrador manda hasta guardar o descartar.
@@ -77,11 +107,18 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
   const [saving, setSaving] = useState(false);
   // «Cambiar» el código: enseña el campo aunque ya haya uno puesto.
   const [changingLead, setChangingLead] = useState(false);
+  // «Otro…» elegido a mano (evento / coro): se queda en texto libre aunque lo
+  // tecleado coincida con uno de la lista.
+  const [customEvent, setCustomEvent] = useState(false);
+  const [customChoir, setCustomChoir] = useState(false);
   const form = draft ?? remote;
   const dirty = draft !== null;
   const edit = (patch: Partial<NavidadForm>) => setDraft({ ...form, ...patch });
 
-  const issues = useMemo(() => validateNavidadForm(form), [form]);
+  const issues = useMemo(
+    () => validateNavidadForm(form, packOptions),
+    [form, packOptions],
+  );
   const errors = issues.filter((i) => i.level === 'error');
   const warnings = issues.filter((i) => i.level === 'warning');
   const active = effectiveModeToday(form) === 'navidad';
@@ -90,7 +127,25 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
     () => new Map(packOptions.map((p) => [p.id, p])),
     [packOptions],
   );
-  const unselected = packOptions.filter((p) => !form.packs.includes(p.id));
+  const edition = !!form.eventId && form.year !== null;
+  const inEdition = useMemo(
+    () => editionPacks(packOptions, form.eventId, form.year),
+    [packOptions, form.eventId, form.year],
+  );
+  // Sin edición (formato antiguo) se eligen siempre, entre todos los packs.
+  const picking = edition ? form.pickPacks : true;
+  const candidates = edition ? inEdition : packOptions;
+  const unselected = candidates.filter((p) => !form.packs.includes(p.id));
+  const eventIsCustom =
+    customEvent ||
+    (!!form.eventId && !events.some((e) => e.id === form.eventId));
+  const years = useMemo(
+    () => yearOptions(events, form.eventId, form.year),
+    [events, form.eventId, form.year],
+  );
+  const choirIsCustom = customChoir || (!!form.choirName && !form.choirId);
+  const choirKnown = choirs.some((c) => c.id === form.choirId);
+  const previewIds = effectivePackIds(form, packOptions);
   const featuredKnown = categories.some((c) => c.key === form.featuredCategory);
   const featured = categories.find((c) => c.key === form.featuredCategory);
   const hasLeadCode = !!form.leadPinHash && !leadPinIsStale(form);
@@ -102,8 +157,60 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
     const to = index + delta;
     if (to < 0 || to >= next.length) return;
     [next[index], next[to]] = [next[to], next[index]];
-    edit({ packs: next });
+    setPacks(next);
   };
+  const setPacks = (packs: string[]) =>
+    edit({ packs, pickPacks: edition ? form.pickPacks : true });
+  const resetUi = () => {
+    setDraft(null);
+    setChangingLead(false);
+    setCustomEvent(false);
+    setCustomChoir(false);
+  };
+  const changeEdition = (
+    change: Parameters<typeof withEdition>[1],
+  ) => setDraft(withEdition(form, change));
+  const pickEvent = (v: string) => {
+    if (v === NONE) {
+      setCustomEvent(false);
+      changeEdition({ eventId: '', eventName: '', year: null });
+    } else if (v === OTHER) {
+      setCustomEvent(true);
+      changeEdition({
+        eventId: slugify(form.eventName),
+        year: form.year ?? new Date().getFullYear(),
+      });
+    } else {
+      setCustomEvent(false);
+      const e = events.find((x) => x.id === v);
+      changeEdition({
+        eventId: v,
+        eventName: e?.title ?? v,
+        year: form.year ?? new Date().getFullYear(),
+      });
+    }
+  };
+  const pickChoir = (v: string) => {
+    if (v === NONE) {
+      setCustomChoir(false);
+      edit({ choirId: '', choirName: '' });
+    } else if (v === OTHER) {
+      setCustomChoir(true);
+      edit({ choirId: '' });
+    } else {
+      setCustomChoir(false);
+      edit({ choirId: v, choirName: choirs.find((c) => c.id === v)?.name ?? form.choirName });
+    }
+  };
+  const togglePick = (on: boolean) =>
+    edit(
+      on
+        ? {
+            pickPacks: true,
+            packs: form.packs.length > 0 ? form.packs : inEdition.map((p) => p.id),
+          }
+        : { pickPacks: false, packs: [] },
+    );
 
   const save = async () => {
     setSaving(true);
@@ -112,8 +219,7 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
         form,
         (configNode as Record<string, unknown> | undefined)?.updatedAt,
       );
-      setDraft(null);
-      setChangingLead(false);
+      resetUi();
       toast({
         title: 'Guardado',
         description: form.enabled
@@ -273,6 +379,108 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            {/* Edición en curso: qué repertorios saca Inicio. */}
+            <div className="space-y-3 rounded-md border border-border p-3">
+              <div className="grid grid-cols-[1fr_7rem] gap-3">
+                <div className="space-y-1.5">
+                  <Label>Evento</Label>
+                  <Select
+                    value={eventIsCustom ? OTHER : form.eventId || NONE}
+                    onValueChange={pickEvent}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>Sin edición</SelectItem>
+                      {events.map((e) => (
+                        <SelectItem key={e.id} value={e.id}>
+                          {e.title}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={OTHER}>Otro…</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Año</Label>
+                  <Select
+                    disabled={!form.eventId && !eventIsCustom}
+                    value={form.year === null ? NONE : String(form.year)}
+                    onValueChange={(v) =>
+                      changeEdition({ year: v === NONE ? null : Number(v) })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="—" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {form.year === null && <SelectItem value={NONE}>—</SelectItem>}
+                      {years.map((y) => (
+                        <SelectItem key={y} value={String(y)}>
+                          {y}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              {eventIsCustom && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="navidad-eventname">Nombre del evento</Label>
+                  <Input
+                    id="navidad-eventname"
+                    placeholder="Villancicos Solidarios"
+                    value={form.eventName}
+                    onChange={(e) =>
+                      changeEdition({
+                        eventName: e.target.value,
+                        eventId: slugify(e.target.value),
+                      })
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Identificador: <code className="font-mono">{form.eventId || '—'}</code>
+                  </p>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <Label>Coro</Label>
+                <Select
+                  value={choirIsCustom ? OTHER : form.choirId || NONE}
+                  onValueChange={pickChoir}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Ninguno</SelectItem>
+                    {form.choirId && !choirKnown && (
+                      <SelectItem value={form.choirId}>
+                        {form.choirName} (ya no está en /choirs)
+                      </SelectItem>
+                    )}
+                    {choirs.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={OTHER}>Otro…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {choirIsCustom && (
+                  <Input
+                    aria-label="Nombre del coro"
+                    placeholder="Coro Consolación Castellón"
+                    value={form.choirName}
+                    onChange={(e) =>
+                      edit({ choirId: '', choirName: e.target.value })
+                    }
+                  />
+                )}
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="navidad-title">Título</Label>
               <Input
@@ -281,6 +489,19 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
                 value={form.title}
                 onChange={(e) => edit({ title: e.target.value })}
               />
+              {edition &&
+                form.title !== proposeEventTitle(form.eventName, form.year) && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0 text-xs"
+                    onClick={() =>
+                      edit({ title: proposeEventTitle(form.eventName, form.year) })
+                    }
+                  >
+                    Usar «{proposeEventTitle(form.eventName, form.year)}»
+                  </Button>
+                )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -433,11 +654,11 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
         </Card>
       </div>
 
-      {/* ─── Bloques ──────────────────────────────────────────────────── */}
+      {/* ─── Repertorios ──────────────────────────────────────────────── */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
-            Bloques del evento{' '}
+            Repertorios{edition ? ` de ${form.eventName || form.eventId} ${form.year}` : ''}{' '}
             <span className="text-sm font-normal text-muted-foreground">
               · de <code>songs/packs</code>
             </span>
@@ -452,113 +673,157 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
             </p>
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">
-                Este orden es el de Inicio. Sin ninguno elegido, la app enseña
-                todos los de <code className="font-mono">songs/packs</code>.
-              </p>
-
-              <div>
-                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  En el evento ({form.packs.length})
-                </p>
-                {form.packs.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Ninguno elegido.</p>
-                ) : (
-                  <ul className="divide-y divide-border rounded-md border border-border">
-                    {form.packs.map((id, i) => {
-                      const p = packById.get(id);
-                      return (
-                        <li key={id} className="flex items-center gap-3 p-2.5">
-                          <span className="w-6 text-center font-mono text-xs text-muted-foreground">
-                            {i + 1}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">
-                              {p?.title ?? id}
-                            </p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {p
-                                ? [
-                                    p.event,
-                                    p.date && shortDate(p.date),
-                                    `${p.songs} canciones`,
-                                    p.minutes > 0 && `${p.minutes} min`,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ')
-                                : 'No existe ya en songs/packs: quítalo'}
-                            </p>
-                          </div>
-                          {!p && (
-                            <Badge variant="destructive">huérfano</Badge>
-                          )}
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Subir"
-                            disabled={i === 0}
-                            onClick={() => movePack(i, -1)}
-                          >
-                            <ArrowUp className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Bajar"
-                            disabled={i === form.packs.length - 1}
-                            onClick={() => movePack(i, 1)}
-                          >
-                            <ArrowDown className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Quitar del evento"
-                            onClick={() =>
-                              edit({ packs: form.packs.filter((x) => x !== id) })
-                            }
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-
-              {unselected.length > 0 && (
-                <div>
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Disponibles
-                  </p>
-                  <ul className="divide-y divide-border rounded-md border border-border">
-                    {unselected.map((p) => (
-                      <li key={p.id} className="flex items-center gap-3 p-2.5">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{p.title}</p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {[
-                              p.event,
-                              p.date && shortDate(p.date),
-                              `${p.songs} canciones`,
-                              p.minutes > 0 && `${p.minutes} min`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => edit({ packs: [...form.packs, p.id] })}
-                        >
-                          <Plus className="mr-1 h-4 w-4" /> Añadir
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
+              {edition && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium">
+                      {form.pickPacks
+                        ? 'Elegidos a mano'
+                        : `Todos los de ${form.eventName || form.eventId} ${form.year}`}
+                      <span className="ml-2 text-muted-foreground">
+                        · {inEdition.length}{' '}
+                        {inEdition.length === 1 ? 'repertorio publicado' : 'repertorios publicados'}
+                      </span>
+                    </p>
+                    {inEdition.length === 0 && (
+                      <p className="flex items-center gap-1 text-xs text-amber-500">
+                        <AlertTriangle className="h-3 w-3" /> Esta edición no
+                        tiene ninguno: la app dirá que aún no hay repertorios de{' '}
+                        {form.year}.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="navidad-pick" className="cursor-pointer">
+                      Elegir y ordenar
+                    </Label>
+                    <Switch
+                      id="navidad-pick"
+                      checked={form.pickPacks}
+                      onCheckedChange={togglePick}
+                    />
+                  </div>
                 </div>
+              )}
+
+              {edition && !form.pickPacks && inEdition.length > 0 && (
+                <ol className="divide-y divide-border rounded-md border border-border">
+                  {inEdition.map((p, i) => (
+                    <li key={p.id} className="flex items-center gap-3 p-2.5">
+                      <span className="w-6 text-center font-mono text-xs text-muted-foreground">
+                        {i + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{p.title}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {packMeta(p)}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {picking && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Este orden es el de Inicio.{' '}
+                    {edition
+                      ? 'Si no dejas ninguno, se enseñan todos los de la edición.'
+                      : <>Sin ninguno elegido, la app enseña todos los de <code className="font-mono">songs/packs</code>.</>}
+                  </p>
+
+                  <div>
+                    <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      En el evento ({form.packs.length})
+                    </p>
+                    {form.packs.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Ninguno elegido.</p>
+                    ) : (
+                      <ul className="divide-y divide-border rounded-md border border-border">
+                        {form.packs.map((id, i) => {
+                          const p = packById.get(id);
+                          const stranger =
+                            !!p &&
+                            edition &&
+                            (p.eventId !== form.eventId || p.year !== form.year);
+                          return (
+                            <li key={id} className="flex items-center gap-3 p-2.5">
+                              <span className="w-6 text-center font-mono text-xs text-muted-foreground">
+                                {i + 1}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium">
+                                  {p?.title ?? id}
+                                </p>
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {p ? packMeta(p) : 'No existe ya en songs/packs: quítalo'}
+                                </p>
+                              </div>
+                              {!p && <Badge variant="destructive">huérfano</Badge>}
+                              {stranger && <Badge variant="outline">otra edición</Badge>}
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                aria-label="Subir"
+                                disabled={i === 0}
+                                onClick={() => movePack(i, -1)}
+                              >
+                                <ArrowUp className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                aria-label="Bajar"
+                                disabled={i === form.packs.length - 1}
+                                onClick={() => movePack(i, 1)}
+                              >
+                                <ArrowDown className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                aria-label="Quitar del evento"
+                                onClick={() =>
+                                  setPacks(form.packs.filter((x) => x !== id))
+                                }
+                              >
+                                <X className="h-4 w-4" />
+                              </Button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+
+                  {unselected.length > 0 && (
+                    <div>
+                      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Disponibles
+                      </p>
+                      <ul className="divide-y divide-border rounded-md border border-border">
+                        {unselected.map((p) => (
+                          <li key={p.id} className="flex items-center gap-3 p-2.5">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium">{p.title}</p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {packMeta(p)}
+                              </p>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setPacks([...form.packs, p.id])}
+                            >
+                              <Plus className="mr-1 h-4 w-4" /> Añadir
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
@@ -572,6 +837,9 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
             <CardTitle className="text-base">Así sale en Inicio de la app</CardTitle>
           </CardHeader>
           <CardContent>
+            <p className="mb-3 text-sm text-muted-foreground">
+              {homePreviewLine(form, packOptions)}
+            </p>
             <div className="max-w-sm rounded-xl border border-border bg-background p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-primary">
                 {[form.date && shortDate(form.date), form.place]
@@ -585,10 +853,7 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
                 </div>
               )}
               <ul className="mt-3 divide-y divide-border">
-                {(form.packs.length > 0
-                  ? form.packs.map((id) => packById.get(id)?.title ?? id)
-                  : packOptions.map((p) => p.title)
-                ).map((t, i) => (
+                {previewIds.map((id) => packById.get(id)?.title ?? id).map((t, i) => (
                   <li key={`${t}-${i}`} className="py-2 text-sm">
                     {t}
                   </li>
@@ -622,11 +887,7 @@ export function NavidadSection({ songs }: NavidadSectionProps) {
       )}
       <div className="sticky bottom-4 flex justify-end gap-2">
         {dirty && (
-          <Button variant="outline" disabled={saving} onClick={() => {
-              setDraft(null);
-              setChangingLead(false);
-            }}
-          >
+          <Button variant="outline" disabled={saving} onClick={resetUi}>
             Descartar cambios
           </Button>
         )}

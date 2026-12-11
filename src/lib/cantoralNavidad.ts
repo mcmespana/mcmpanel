@@ -22,18 +22,27 @@ import { guardWrite } from '@/lib/firebaseRules';
  *       from?: 'YYYY-MM-DD', to?: 'YYYY-MM-DD',   // fuera de la ventana: normal
  *       featuredCategory?: '<clave de songs/data>',
  *       event?: { title, place?, date?, packs: string[], liveKey?, liveTransport?,
- *                 leadPinHash? },   // huella del «código para dirigir», nunca en claro
+ *                 leadPinHash?,     // huella del «código para dirigir», nunca en claro
+ *                 eventId?, year?, choir? },   // la edición en curso (ver abajo)
  *       // …y otros campos que NO son de esta pantalla (livePresets, reactions,
  *       // maintenance, minAppVersion, volumeButtons): no se tocan.
  *     }
  *   }
  *
+ * **Edición en curso** (`event.eventId` + `event.year` + `event.choir`): la app
+ * agrupa los packs como Evento → Edición (año) → Repertorios y en Inicio enseña
+ * solo los de la edición en curso. Con `eventId` + `year`, `packs` es opcional:
+ * vacío = todos los repertorios publicados de esa edición, en su `order`; si
+ * nombra alguno, manda ese orden. MCM App no usa nada de esto.
+ *
  * ⚠️ **Escritura granular.** Se escribe con `update()` solo sobre las rutas de
- * esta pantalla (`data/mode`, `data/event`…), NO por el guardado de nodo
+ * esta pantalla (`data/mode`, `data/event/title`…), NO por el guardado de nodo
  * completo de `JSONManager` (que haría `set('/songs')` y se llevaría por
  * delante `packs`, `tags` y las colas de la app). Y se sube `updatedAt` en
  * milisegundos, **siempre mayor que el anterior**: la app solo baja el nodo si
- * el remoto es mayor que el suyo (`services/catalog/logic.ts`).
+ * el remoto es mayor que el suyo (`services/catalog/logic.ts`). El evento se
+ * escribe campo a campo (no `data/event` entero) para no borrar los campos que
+ * esta pantalla no conoce.
  */
 
 export const NAVIDAD_NODE = 'songs/cantoralConfig';
@@ -96,6 +105,17 @@ export interface NavidadForm {
   leadCode: string;
   /** Ids de `songs/packs`, en el orden en que se enseñan. */
   packs: string[];
+  /** «Elegir y ordenar» encendido: se guarda `packs`; apagado, `packs: []` (todos los de la edición). */
+  pickPacks: boolean;
+  /** Evento de la edición en curso (`event.eventId`); vacío = sin edición. */
+  eventId: string;
+  /** Nombre del evento, sin año: solo para proponer el título; no se guarda. */
+  eventName: string;
+  /** Año de la edición en curso (`event.year`). */
+  year: number | null;
+  /** Coro: `id` solo si sale de `/choirs`; vacío con nombre = texto libre. */
+  choirId: string;
+  choirName: string;
 }
 
 export const EMPTY_NAVIDAD_FORM: NavidadForm = {
@@ -112,6 +132,12 @@ export const EMPTY_NAVIDAD_FORM: NavidadForm = {
   leadPinForKey: '',
   leadCode: '',
   packs: [],
+  pickPacks: false,
+  eventId: '',
+  eventName: '',
+  year: null,
+  choirId: '',
+  choirName: '',
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -145,6 +171,46 @@ export function updatedAtMs(value: unknown): number {
   return 0;
 }
 
+/** Un año de edición razonable (entero de 4 cifras), o `null`. */
+export function parseYear(v: unknown): number | null {
+  const n = typeof v === 'string' && /^\d{4}$/.test(v.trim()) ? Number(v) : v;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 2000 && n <= 2100
+    ? n
+    : null;
+}
+
+/**
+ * Slug de un título: sin tildes, minúsculas, letras/cifras separadas por «-».
+ * Es el `eventId` cuando se escribe un evento a mano («Otro…»), y el de los
+ * packs que no traen `eventId`.
+ */
+export function slugify(text: string): string {
+  return (text ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Parte el texto `event` de un pack («Ensayos Villancicos Solidarios 2026 ·
+ * Cuatro Esquinas») en nombre del evento y año: sin « · sitio» y sin el año
+ * del final. Un texto que fuera solo el año se deja como nombre.
+ */
+export function splitEventText(text: string): { name: string; year: number | null } {
+  const head = (text ?? '').split(/\s+·\s+/)[0].trim();
+  const m = head.match(/^(.*?)[\s,-]*\b((?:19|20)\d{2})$/);
+  if (!m || !m[1].trim()) return { name: head, year: null };
+  return { name: m[1].trim(), year: Number(m[2]) };
+}
+
+/** El título que se propone para el evento: «{evento} {año}». */
+export function proposeEventTitle(name: string, year: number | null): string {
+  const n = (name ?? '').trim();
+  return year && n ? `${n} ${year}` : n;
+}
+
 /** Lee el nodo `songs/cantoralConfig` (entero) sin fiarse de su forma. */
 export function parseNavidadForm(node: unknown): NavidadForm {
   if (!node || typeof node !== 'object') return { ...EMPTY_NAVIDAD_FORM };
@@ -156,6 +222,15 @@ export function parseNavidadForm(node: unknown): NavidadForm {
       ? (r.event as Record<string, unknown>)
       : {};
   const t = ev.liveTransport;
+  const choir =
+    ev.choir && typeof ev.choir === 'object'
+      ? (ev.choir as Record<string, unknown>)
+      : {};
+  const choirName = str(choir.name);
+  const packs = Array.isArray(ev.packs)
+    ? ev.packs.map(str).filter((p) => p.length > 0)
+    : [];
+  const year = parseYear(ev.year);
   return {
     enabled: r.mode === 'navidad',
     from: str(r.from),
@@ -169,9 +244,13 @@ export function parseNavidadForm(node: unknown): NavidadForm {
     leadPinHash: str(ev.leadPinHash),
     leadPinForKey: str(ev.liveKey),
     leadCode: '',
-    packs: Array.isArray(ev.packs)
-      ? ev.packs.map(str).filter((p) => p.length > 0)
-      : [],
+    packs,
+    pickPacks: packs.length > 0,
+    eventId: str(ev.eventId),
+    eventName: splitEventText(str(ev.title)).name,
+    year,
+    choirId: choirName ? str(choir.id) : '',
+    choirName,
   };
 }
 
@@ -198,7 +277,11 @@ export function resolveLeadPinHash(form: NavidadForm): string {
 }
 
 /** Errores (impiden guardar) y avisos (se puede guardar) del formulario. */
-export function validateNavidadForm(form: NavidadForm): NavidadIssue[] {
+export function validateNavidadForm(
+  form: NavidadForm,
+  /** Los packs publicados (`parsePackOptions`): activa los avisos sobre la edición. */
+  packOptions?: PackOption[],
+): NavidadIssue[] {
   const out: NavidadIssue[] = [];
   const err = (text: string) => out.push({ level: 'error', text });
   const warn = (text: string) => out.push({ level: 'warning', text });
@@ -227,11 +310,18 @@ export function validateNavidadForm(form: NavidadForm): NavidadIssue[] {
       'Has cambiado o quitado la clave del directo: el código para dirigir actual ya no vale y se quitará al guardar. Escribe uno nuevo.',
     );
   }
+  if (form.eventId && form.year === null) err('Elige el año de la edición.');
+  if (!form.eventId && form.year !== null) {
+    err('Elige el evento de la edición (o quita el año).');
+  }
   const hasEventData =
     !!form.place ||
     !!form.date ||
     !!form.liveKey ||
     !!form.liveTransport ||
+    !!form.eventId ||
+    form.year !== null ||
+    !!form.choirName ||
     form.packs.length > 0;
   if (hasEventData && !form.title) {
     err('Un evento necesita título; si no hay evento, deja vacíos sus campos.');
@@ -246,10 +336,34 @@ export function validateNavidadForm(form: NavidadForm): NavidadIssue[] {
       'Sin clave del directo no sale el botón «Unirme al directo» en Inicio.',
     );
   }
-  if (form.enabled && form.title && form.packs.length === 0) {
+  const edition = form.eventId && form.year !== null;
+  const picked = form.pickPacks ? form.packs : [];
+  if (form.enabled && form.title && !edition && picked.length === 0) {
     warn(
-      'Sin bloques elegidos, la app enseña todos los que haya en «songs/packs».',
+      'Sin evento y año, la app no sabe cuál es la edición en curso y enseña todos los bloques que haya en «songs/packs».',
     );
+  }
+  if (edition && form.pickPacks && form.packs.length === 0) {
+    warn(
+      '«Elegir y ordenar» está encendido sin ningún repertorio marcado: se enseñarán todos los de la edición.',
+    );
+  }
+  if (packOptions && edition && form.title) {
+    const inEdition = editionPacks(packOptions, form.eventId, form.year);
+    if (picked.length === 0 && inEdition.length === 0) {
+      warn(
+        `La edición ${form.year} no tiene repertorios publicados: la app dirá que aún no hay repertorios de ${form.year}.`,
+      );
+    }
+    const strangers = picked.filter((id) => {
+      const p = packOptions.find((x) => x.id === id);
+      return p && (p.eventId !== form.eventId || p.year !== form.year);
+    });
+    if (strangers.length > 0) {
+      warn(
+        `Hay ${strangers.length === 1 ? 'un repertorio' : `${strangers.length} repertorios`} de otra edición entre los elegidos: la app los enseñará igualmente en Inicio.`,
+      );
+    }
   }
   return out;
 }
@@ -297,6 +411,14 @@ export interface PackOption {
   date: string;
   songs: number;
   minutes: number;
+  /** `eventId` del pack; si no lo trae, el slug de su evento (texto `event` sin año ni sitio). */
+  eventId: string;
+  /** Nombre del evento sin año (`eventTitle` del pack o el texto `event` limpio). */
+  eventTitle: string;
+  /** `year` del pack o, si no lo trae, el año al final del texto `event`. */
+  year: number | null;
+  /** Posición dentro de la edición (`order` del pack), si la trae. */
+  order: number | null;
 }
 
 /** Los bloques de `songs/packs` (`{ updatedAt, data: { id: { title, items } } }`). */
@@ -314,18 +436,130 @@ export function parsePackOptions(packsNode: unknown): PackOption[] {
         it && typeof it === 'object' && (it as { type?: unknown }).type !== 'break',
     ).length;
     const seconds = typeof p.totalSeconds === 'number' ? p.totalSeconds : 0;
+    const event = str(p.event);
+    const fromText = splitEventText(event);
+    const eventTitle = str(p.eventTitle) || fromText.name;
     out.push({
       id,
       title: str(p.title) || id,
-      event: str(p.event),
+      event,
       date: str(p.date),
       songs,
       minutes: seconds > 0 ? Math.round(seconds / 60) : 0,
+      eventId: str(p.eventId) || slugify(eventTitle),
+      eventTitle,
+      year: parseYear(p.year) ?? fromText.year,
+      order:
+        typeof p.order === 'number' && Number.isFinite(p.order) ? p.order : null,
     });
   }
   return out.sort(
     (a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'es'),
   );
+}
+
+export interface EventOption {
+  id: string;
+  title: string;
+  /** Años con packs publicados, de menor a mayor. */
+  years: number[];
+}
+
+/** Los eventos que hay en `songs/packs`, agrupados por `eventId`. */
+export function buildEventOptions(packs: PackOption[]): EventOption[] {
+  const byId = new Map<string, { title: string; years: Set<number> }>();
+  for (const p of packs) {
+    if (!p.eventId) continue;
+    const e = byId.get(p.eventId) ?? { title: p.eventTitle || p.eventId, years: new Set() };
+    if (p.year !== null) e.years.add(p.year);
+    byId.set(p.eventId, e);
+  }
+  return [...byId.entries()]
+    .map(([id, e]) => ({
+      id,
+      title: e.title,
+      years: [...e.years].sort((a, b) => a - b),
+    }))
+    .sort((a, b) => a.title.localeCompare(b.title, 'es'));
+}
+
+/**
+ * Los años que se ofrecen para un evento: los de sus packs, el año actual
+ * (aunque aún no tenga packs: es la edición que se está preparando) y el que
+ * ya esté elegido, para que un valor guardado no desaparezca del selector.
+ */
+export function yearOptions(
+  events: EventOption[],
+  eventId: string,
+  selected: number | null,
+  currentYear: number = new Date().getFullYear(),
+): number[] {
+  const years = new Set<number>(events.find((e) => e.id === eventId)?.years ?? []);
+  years.add(currentYear);
+  if (selected !== null) years.add(selected);
+  return [...years].sort((a, b) => a - b);
+}
+
+/** Los repertorios de una edición, en su `order` (sin `order`, al final por fecha). */
+export function editionPacks(
+  packs: PackOption[],
+  eventId: string,
+  year: number | null,
+): PackOption[] {
+  if (!eventId || year === null) return [];
+  return packs
+    .filter((p) => p.eventId === eventId && p.year === year)
+    .sort(
+      (a, b) =>
+        (a.order ?? Infinity) - (b.order ?? Infinity) ||
+        a.date.localeCompare(b.date) ||
+        a.title.localeCompare(b.title, 'es'),
+    );
+}
+
+/**
+ * Los ids que la app enseñará en Inicio, en orden: los elegidos si los hay; si
+ * no, todos los de la edición; y sin edición (formato antiguo), todos los packs.
+ */
+export function effectivePackIds(form: NavidadForm, packs: PackOption[]): string[] {
+  const picked = form.pickPacks ? form.packs : [];
+  if (picked.length > 0) return picked;
+  if (form.eventId && form.year !== null) {
+    return editionPacks(packs, form.eventId, form.year).map((p) => p.id);
+  }
+  return packs.map((p) => p.id);
+}
+
+/** «En Inicio saldrá: {título} · {coro} — Repertorios {año}: A, B, C». */
+export function homePreviewLine(form: NavidadForm, packs: PackOption[]): string {
+  const byId = new Map(packs.map((p) => [p.id, p.title]));
+  const names = effectivePackIds(form, packs).map((id) => byId.get(id) ?? id);
+  const head = `${form.title}${form.choirName ? ` · ${form.choirName}` : ''}`;
+  const label = form.year !== null ? `Repertorios ${form.year}` : 'Repertorios';
+  const tail =
+    names.length > 0
+      ? names.join(', ')
+      : form.year !== null
+        ? `ninguno (la app dirá que aún no hay repertorios de ${form.year})`
+        : 'ninguno';
+  return `En Inicio saldrá: ${head} — ${label}: ${tail}`;
+}
+
+/**
+ * Cambia el evento y/o el año de la edición. Si el título era el propuesto
+ * («{evento} {año}») o estaba vacío, lo vuelve a proponer; si alguien lo había
+ * cambiado a mano, lo respeta.
+ */
+export function withEdition(
+  form: NavidadForm,
+  change: Partial<Pick<NavidadForm, 'eventId' | 'eventName' | 'year'>>,
+): NavidadForm {
+  const next = { ...form, ...change };
+  const followed =
+    !form.title || form.title === proposeEventTitle(form.eventName, form.year);
+  return followed
+    ? { ...next, title: proposeEventTitle(next.eventName, next.year) }
+    : next;
 }
 
 export interface CategoryOption {
@@ -363,27 +597,39 @@ export function buildNavidadPatch(
 ): Record<string, unknown> {
   const orNull = (s: string) => (s ? s : null);
   const leadPinHash = resolveLeadPinHash(form);
-  const event = form.title
-    ? {
-        title: form.title,
-        ...(form.place ? { place: form.place } : {}),
-        ...(form.date ? { date: form.date } : {}),
-        packs: form.packs,
-        ...(form.liveKey ? { liveKey: form.liveKey } : {}),
-        ...(form.liveTransport ? { liveTransport: form.liveTransport } : {}),
-        // `data/event` se escribe entero: sin esto se perdería el código.
-        ...(leadPinHash ? { leadPinHash } : {}),
-      }
-    : null;
-  return {
+  const edition = !!form.eventId && form.year !== null;
+  const patch: Record<string, unknown> = {
     'data/mode': form.enabled ? 'navidad' : 'normal',
     'data/from': orNull(form.from),
     'data/to': orNull(form.to),
     'data/featuredCategory': orNull(form.featuredCategory),
-    'data/event': event,
-    // Siempre mayor que el anterior: la app solo baja el nodo si es mayor.
-    updatedAt: Math.max(now, updatedAtMs(previousUpdatedAt) + 1),
   };
+  if (form.title) {
+    // Campo a campo (no `data/event` entero): así no se borra lo que esta
+    // pantalla no conoce. El código para dirigir también va aquí: si no se
+    // reescribe su huella, se queda la que había.
+    Object.assign(patch, {
+      'data/event/title': form.title,
+      'data/event/place': orNull(form.place),
+      'data/event/date': orNull(form.date),
+      // Vacío = todos los repertorios de la edición (RTDB no guarda arrays
+      // vacíos: el campo desaparece, que la app lee igual que `[]`).
+      'data/event/packs': form.pickPacks ? form.packs : [],
+      'data/event/liveKey': orNull(form.liveKey),
+      'data/event/liveTransport': orNull(form.liveTransport),
+      'data/event/leadPinHash': orNull(leadPinHash),
+      'data/event/eventId': edition ? form.eventId : null,
+      'data/event/year': edition ? form.year : null,
+      'data/event/choir': form.choirName
+        ? { ...(form.choirId ? { id: form.choirId } : {}), name: form.choirName }
+        : null,
+    });
+  } else {
+    patch['data/event'] = null;
+  }
+  // Siempre mayor que el anterior: la app solo baja el nodo si es mayor.
+  patch.updatedAt = Math.max(now, updatedAtMs(previousUpdatedAt) + 1);
+  return patch;
 }
 
 /** Guarda la configuración del modo Navidad. Lanza si falla (reglas, red). */
