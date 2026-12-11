@@ -200,6 +200,24 @@ describe('título que sigue a la edición', () => {
     expect(withEdition(a, { year: 2027 }).title).toBe('Villancicos Solidarios 2027');
   });
 
+  it('no pisa el título que ya había antes de elegir edición', () => {
+    // Forma real del nodo en producción (11-dic-2026): sin eventId/year/choir.
+    const real = parseNavidadForm({
+      updatedAt: 1796945469178,
+      data: {
+        mode: 'normal',
+        review: { enabled: true, tag: 'consolacion' },
+        event: { title: 'Ensayos Villancicos Solidarios', packs: ['pack-nuevo'], liveKey: 'ensayos-2026' },
+      },
+    });
+    const a = withEdition(real, {
+      eventId: 'villancicos-solidarios',
+      eventName: 'Villancicos Solidarios',
+      year: 2026,
+    });
+    expect(a.title).toBe('Ensayos Villancicos Solidarios');
+  });
+
   it('respeta un título cambiado a mano', () => {
     const a = { ...form(), title: 'Ensayos de Navidad' };
     expect(withEdition(a, { year: 2027 }).title).toBe('Ensayos de Navidad');

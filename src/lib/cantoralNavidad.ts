@@ -548,15 +548,18 @@ export function homePreviewLine(form: NavidadForm, packs: PackOption[]): string 
 /**
  * Cambia el evento y/o el año de la edición. Si el título era el propuesto
  * («{evento} {año}») o estaba vacío, lo vuelve a proponer; si alguien lo había
- * cambiado a mano, lo respeta.
+ * cambiado a mano, o ya existía antes de que hubiera edición, lo respeta.
  */
 export function withEdition(
   form: NavidadForm,
   change: Partial<Pick<NavidadForm, 'eventId' | 'eventName' | 'year'>>,
 ): NavidadForm {
   const next = { ...form, ...change };
+  // Sin edición previa el título es de quien lo escribió (p. ej. el que ya
+  // había guardado): solo se propone si está vacío. «Usar «…»» lo ofrece luego.
   const followed =
-    !form.title || form.title === proposeEventTitle(form.eventName, form.year);
+    !form.title ||
+    (!!form.eventId && form.title === proposeEventTitle(form.eventName, form.year));
   return followed
     ? { ...next, title: proposeEventTitle(next.eventName, next.year) }
     : next;
