@@ -3,6 +3,17 @@
 Solo cambios que se notan al usar el panel o que cambian lo que se escribe en
 Firebase. Lo más reciente, arriba.
 
+## 2026-12-19
+
+### Cantoral · Navidad: la clave del directo, con la regla de la app
+
+El campo «Clave del directo» ya solo deja guardar claves que MCM Cantoral
+acepta: de 3 a 48 letras o cifras, con «-» o «_» solo entre medias (`vs-26`,
+`ensayos_2026`). Si es solo de cifras, exactamente 4 (como un código de coro).
+Así no se repite lo del 18/12, cuando el panel guardó una clave que la app no
+aceptaba y no se pudo dirigir el directo del evento. Además, la app ya acepta
+siempre la clave que viene del panel.
+
 ## 2026-12-11
 
 ### Cantoral · Navidad: edición en curso del evento

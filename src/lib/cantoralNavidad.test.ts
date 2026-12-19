@@ -7,6 +7,7 @@ import {
   effectivePackIds,
   eventLeadHash,
   homePreviewLine,
+  isLiveKeyForApp,
   parseNavidadForm,
   parsePackOptions,
   proposeEventTitle,
@@ -243,6 +244,17 @@ describe('validación', () => {
 
   it('una edición completa no da errores ni avisos', () => {
     expect(validateNavidadForm(form(), packs)).toEqual([]);
+  });
+
+  it('la clave del directo sigue la regla de la app (18/12/2026)', () => {
+    for (const k of ['vs26', 'vs-26', 'vs_26', 'ensayos-2026', '2026']) {
+      expect(isLiveKeyForApp(k)).toBe(true);
+    }
+    for (const k of ['ab', '12345', '-vs26', 'vs26-', 'vs--26', 'vs 26', 'vs.26', 'a'.repeat(49)]) {
+      expect(isLiveKeyForApp(k)).toBe(false);
+    }
+    expect(texts(form({ liveKey: '-vs26' }), 'error').join(' ')).toMatch(/clave del directo/);
+    expect(texts(form({ liveKey: 'vs-26' }), 'error')).toEqual([]);
   });
 
   it('evento sin año, o año sin evento, no se puede guardar', () => {

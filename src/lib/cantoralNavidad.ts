@@ -141,8 +141,19 @@ export const EMPTY_NAVIDAD_FORM: NavidadForm = {
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-/** Una clave de Firebase: sin `. $ # [ ] /`. */
-const KEY_RE = /^[A-Za-z0-9_-]+$/;
+/**
+ * La clave del directo, con la MISMA regla con la que la app acepta las que
+ * se escriben a mano (`mcmcantoral:utils/liveKeys.ts`): letras y cifras, con
+ * `-` o `_` solo entre medias, de 3 a 48; solo cifras, únicamente un código de
+ * 4. El 18/12/2026 el panel dejó guardar `vs26` y la app no la aceptaba: no
+ * se pudo dirigir el directo del evento. (La app ya acepta siempre la que
+ * venga del panel, pero así las dos dicen lo mismo.)
+ */
+const KEY_RE = /^[A-Za-z0-9]+([-_][A-Za-z0-9]+)*$/;
+export function isLiveKeyForApp(key: string): boolean {
+  if (/^\d+$/.test(key)) return key.length === 4;
+  return key.length >= 3 && key.length <= 48 && KEY_RE.test(key);
+}
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
@@ -296,8 +307,10 @@ export function validateNavidadForm(
   if (form.from && form.to && validDate(form.from) && validDate(form.to)) {
     if (form.from > form.to) err('«Desde» es posterior a «Hasta».');
   }
-  if (form.liveKey && !KEY_RE.test(form.liveKey)) {
-    err('La clave del directo solo admite letras, números, «-» y «_».');
+  if (form.liveKey && !isLiveKeyForApp(form.liveKey)) {
+    err(
+      'La clave del directo: de 3 a 48 letras o números, con «-» o «_» solo entre medias (p. ej. «vs-26»); si es solo de cifras, exactamente 4.',
+    );
   }
   if (form.leadCode) {
     if (!LEAD_CODE_RE.test(form.leadCode)) {
