@@ -52,7 +52,7 @@ server-side; los endpoints `api/notifications/*` solo protegen el cron con
 | Notificaciones | `/notificaciones` | `/notifications`, `/scheduledNotifications`, `/pushTokens` | Composer con audiencia de 4 ejes (todos/perfil/delegación/evento) + programadas (editables mientras estén pendientes: `PUT api/notifications/schedule?id=`; la audiencia se evalúa al enviar, no al programar) + pestaña **Silenciosas** (escribe en `/notifications` sin push; edita/desactiva/borra registros, vía `api/notifications/silent.ts`) |
 | Encuestas | `/encuestas` | `/surveys`, `/surveyReports` | Encuestas/evaluaciones (contrato en mcmapp). Soporta todo el contrato: `ratings`, `maxSelect`, `section` y rutas `showIf` (editor, vista previa, análisis y export), y escalas como **slider** (`display: 'slider'`, `unit`, `step`; atajo «Pregunta de edad» 12–60). Si la encuesta tiene **edad** (`isAgeQuestion`, `src/lib/ageBands.ts`), Análisis enseña chips de franja de edad (12–15, 16–17, 18–20, 21–25, 26–35, 36+ o rango a mano), la tarjeta «Por edades» (histograma clicable + tabla de puntuaciones por franja, ordenable por diferencia) y el Informe puede filtrarse por franja (`SegmentFilter.range`). Pestaña **Informe**: PDF, imágenes para WhatsApp y **enlaces públicos** `/informe/<slug>` (página sin login que lee `surveyReports/<slug>/data`, una foto ya agregada). Ver `docs/INFORMES.md`. **Evaluación de evento**: Publicación → «Dónde se muestra en la app» escribe `data.showIn` (`home`: `subscribed`/`all`/`off`, `event`: bool). Si el evento tiene preguntas propias en la app (espejo `src/lib/eventEvaluationDefaults.ts`), el editor **no guarda `questions`** cuando coinciden con ese espejo, y avisa con «Usar las de la app» si en Firebase hay otras: un espejo viejo guardado en Firebase pisó las preguntas nuevas del Congreso M+C (1-dic-2026). **Si la app cambia esas preguntas, regenera el espejo** desde `mcm-app/firebase-seed/eventos/<evento>-evaluacion.json` |
 | Coros | `/coros` | `/choirs`, `/choirSessions/<choirId>`, `/playlistShares` | Coros de los que cuelgan las playlists compartidas. Los crea la gente desde la app (sin login): aquí se borran, se renombran y se **retoca la fecha** de cada playlist, que es lo que ordena el histórico y decide cuál es «la última». Escribe con `update()`/`remove()` granular, NO por el guardado de nodo completo |
-| Usuarios | `/usuarios` | `/users` | Solo escribe `users/{uid}/isAdmin` |
+| Usuarios | `/usuarios` | `/users` (por `api/users.ts`) | Solo escribe `users/{uid}/isAdmin`. Por servidor y con **login de Google de una cuenta `isAdmin`**: devuelve una lista cerrada de campos (`api/_lib/usuarios.ts`), nunca `contigo/**`. Necesita `FIREBASE_DB_SECRET` en Vercel; sin él contesta 501 y la sección lee la base directamente, que solo funciona mientras las reglas de Firebase no estén puestas |
 | Perfiles | `/perfiles` | `/profileConfig` | Perfiles, delegaciones, overrides, flags globales, modo revisión. `delegationList` **se deriva** de `delegations` al guardar (la app la ignora y hace lo mismo): no se edita a mano |
 
 ## Contratos con la app (fuente de verdad: repo `mcmapp`)
@@ -128,6 +128,7 @@ npm run preview    # smoke test del build
 | Login por código | `src/lib/auth.ts` + `src/components/LoginPage.tsx` |
 | Envío push (compartido) | `api/_lib/push.ts` |
 | Endpoints push | `api/notifications/{send,schedule,process-scheduled}.ts` |
+| Usuarios por servidor | `api/users.ts` + `api/_lib/usuarios.ts`, cliente en `src/lib/usersApi.ts` |
 | Segmentación de audiencia | `src/lib/audience.ts` (espejo en `api/_lib/push.ts`) |
 | Catálogo de perfiles | `src/lib/profileCatalog.ts` (espejo de la app) |
 | Colores de marca MCM | `src/lib/brandTokens.ts` (espejo de `mcm-app/constants/colors.ts`) — lo que representa datos de la app se pinta con esto, no con la paleta del panel |
@@ -147,16 +148,14 @@ npm run preview    # smoke test del build
 - `mcm-app/database.rules.json` (repo mcmapp) ya está **preparado para
   desplegarse sin romper el panel**: los permisos que este panel necesita
   cuelgan de dos banderas en `/_config` (`legacyPanelWrites`,
-  `legacyNotificationsOpen`). ⚠️ **Hay que sembrar `/_config` en la base de
-  datos ANTES de desplegar las reglas** (`mcm-app/firebase-seed/config.json`);
-  si no existe, las banderas valen `null` y el panel se queda sin permisos de
-  golpe. Guía: `mcmapp/docs/desarrollo/FIREBASE_REGLAS.md`.
-- **Dos secciones dejan de funcionar al desplegar, a propósito**: *Usuarios*
-  (leer `/users` es leer `users/<uid>/contigo/**`, el diario de cada persona) y
-  el contador de destinatarios del composer (listar `/pushTokens` es poder
-  mandar push a todos). No tienen bandera; se arreglan con auth real en el panel
-  (decisión D2, recomendación: Firebase Auth + `users/<uid>/isAdmin`, que ya
-  existe).
+  `legacyNotificationsOpen`), que el propio despliegue enciende antes de poner
+  las reglas. Guía: `mcmapp/docs/desarrollo/FIREBASE_REGLAS.md`.
+- **Con las reglas puestas, el navegador no puede leer `/users`** (es leer
+  `users/<uid>/contigo/**`, el diario de cada persona): por eso *Usuarios* va por
+  `api/users.ts`. El contador de destinatarios del composer sigue funcionando
+  mientras `legacyNotificationsOpen` esté encendida. Lo demás del panel sigue
+  sin login (decisión D2: Firebase Auth + `users/<uid>/isAdmin`; el login ya
+  está hecho en `src/lib/usersApi.ts`, por si se lleva al resto).
 - **Diagnóstico**: `src/lib/firebaseRules.ts` recoge todo `PERMISSION_DENIED` y
   `FirebaseRulesErrorDialog` lo enseña con el path, la operación y qué mirar.
   Al añadir una suscripción o escritura nueva, pásala por `onRulesError(path,

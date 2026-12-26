@@ -167,10 +167,8 @@ export function parseUsers(usersNode: unknown): PanelUser[] {
 /**
  * Write the admin flag for a single user.
  *
- * ⚠️ Con las reglas cerradas esto NO funciona desde el panel: `users/$uid` solo
- * lo escribe su dueño (y `isAdmin` ni siquiera él — hace falta ser ya admin,
- * ver el `.validate` en `mcm-app/database.rules.json`). Necesita auth real en
- * el panel; mientras tanto la denegación sale en el modal de reglas.
+ * Escritura directa: solo vale mientras las reglas de Firebase no estén
+ * puestas. Después va por `api/users.ts` (`setUserAdminByServer`).
  */
 export function setUserAdmin(uid: string, isAdmin: boolean): Promise<void> {
   const db = getDB();
