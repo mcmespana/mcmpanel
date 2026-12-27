@@ -23,7 +23,6 @@ import {
 import { FirebaseRulesErrorDialog } from './FirebaseRulesErrorDialog';
 import { cn } from '@/lib/utils';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useCantoralReview } from '@/hooks/useCantoralReview';
 import { SECTION_META, pathForSection, sectionForPath, type SectionId } from '@/lib/sections';
 
 // Cada sección se carga en su propio chunk: el admin solo ve una a la vez, y
@@ -36,7 +35,6 @@ const WordleSection = lazy(() => import('./sections/WordleSection').then((m) => 
 const ActivitiesSection = lazy(() => import('./sections/ActivitiesSection').then((m) => ({ default: m.ActivitiesSection })));
 const NotificationsSection = lazy(() => import('./sections/NotificationsSection').then((m) => ({ default: m.NotificationsSection })));
 const SurveysSection = lazy(() => import('./sections/SurveysSection').then((m) => ({ default: m.SurveysSection })));
-const ChoirsSection = lazy(() => import('./sections/ChoirsSection').then((m) => ({ default: m.ChoirsSection })));
 const UsersSection = lazy(() => import('./sections/UsersSection').then((m) => ({ default: m.UsersSection })));
 const ProfileConfigSection = lazy(() => import('./sections/ProfileConfigSection').then((m) => ({ default: m.ProfileConfigSection })));
 
@@ -44,7 +42,6 @@ export type JSONData = {
   albums?: any;
   app?: any;
   calendars?: any;
-  songs?: any;
   wordle?: any;
   jubileo?: any;
   activities?: any;
@@ -61,7 +58,6 @@ const MANAGED_NODES = [
   'albums',
   'app',
   'calendars',
-  'songs',
   'wordle',
   'jubileo',
   'activities',
@@ -73,7 +69,6 @@ const SECTION_LABEL: Record<string, string> = {
   albums: 'Álbumes',
   app: 'App',
   calendars: 'Calendarios',
-  songs: 'Cantoral',
   wordle: 'Wordle',
   jubileo: 'Actividades (Jubileo)',
   activities: 'Actividades',
@@ -126,10 +121,10 @@ export function JSONManager() {
   //     podían cerrar de ninguna manera.
   //  2. **Tráfico**: la raíz cambia sin parar (heartbeats de /pushTokens,
   //     respuestas de encuestas), y cada cambio se traía la base ENTERA —
-  //     tokens y respuestas incluidos— para pintar ocho nodos de contenido.
+  //     tokens y respuestas incluidos— para pintar siete nodos de contenido.
   //
   // El panel solo gestiona las claves de `JSONData`, así que se suscribe a esas
-  // y punto. Las demás secciones (Coros, Encuestas, Usuarios, Notificaciones)
+  // y punto. Las demás secciones (Encuestas, Usuarios, Notificaciones)
   // ya tenían sus propias suscripciones.
   useEffect(() => {
     const db = getDB();
@@ -226,8 +221,6 @@ export function JSONManager() {
   };
 
   const appReviewActive = !!jsonData?.profileConfig?.data?.global?.appReviewMode;
-  // Modo revisión de MCM Cantoral: independiente del de MCM App.
-  const cantoralReview = useCantoralReview(jsonData?.songs);
 
   const handleToggleAppReview = (next: boolean) => {
     const currentData = jsonData?.profileConfig?.data ?? SEED_PROFILE_CONFIG;
@@ -276,10 +269,9 @@ export function JSONManager() {
 
     const entries = Object.entries(updatesSnapshot);
     for (const [key, value] of entries) {
-      // `/songs` NUNCA por aquí: un set() de nodo completo devolvía Navidad,
-      // packs y la revisión a la copia vieja de la pestaña. Las canciones las
-      // escribe el gestor del cantoral y cantoralConfig, sus pestañas (granular).
-      if (key === 'songs') continue;
+      // `/songs` y `/choirs` son del editor del cantoral: el panel no los toca,
+      // tampoco si vienen en un JSON que se sube a mano.
+      if (key === 'songs' || key === 'choirs') continue;
       // Actividades/Jubileo ya se escribieron granularmente arriba (si hubo
       // rutas). Evitamos el `set()` de nodo completo que reintroduciría el
       // clobber. Si NO hubo rutas (fallback), caemos al `set()` de siempre.
@@ -447,7 +439,7 @@ export function JSONManager() {
       case 'calendars':
         return <CalendarsSection data={jsonData!.calendars} onUpdate={(data) => updateSectionData('calendars', data)} />;
       case 'songs':
-        return <CantoralSection songs={jsonData!.songs} />;
+        return <CantoralSection />;
       case 'wordle':
         return <WordleSection data={jsonData!.wordle} onUpdate={(data) => updateSectionData('wordle', data)} />;
       case 'activities': {
@@ -481,8 +473,6 @@ export function JSONManager() {
         return <NotificationsSection />;
       case 'surveys':
         return <SurveysSection />;
-      case 'choirs':
-        return <ChoirsSection />;
       case 'users':
         return <UsersSection />;
       case 'profileConfig':
@@ -514,9 +504,6 @@ export function JSONManager() {
           dirty={dirty}
           appReviewMode={appReviewActive}
           onToggleAppReviewMode={handleToggleAppReview}
-          cantoralReviewMode={cantoralReview.enabled}
-          cantoralReviewBusy={cantoralReview.busy}
-          onToggleCantoralReviewMode={(next) => void cantoralReview.setEnabled(next)}
         />
 
         <div className="flex-1 flex flex-col min-w-0">
@@ -588,18 +575,6 @@ export function JSONManager() {
             >
               <ShieldAlert className="w-4 h-4 animate-pulse-subtle" />
               <span>Revisión de MCM App ACTIVA · Cantoral y Comunica ocultos · toca para desactivar</span>
-            </button>
-          )}
-          {cantoralReview.enabled && (
-            <button
-              type="button"
-              disabled={cantoralReview.busy}
-              onClick={() => void cantoralReview.setEnabled(false)}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-warning/15 hover:bg-warning/25 border-b border-warning/40 transition-colors text-warning text-xs sm:text-sm font-semibold"
-              title="Desactivar Modo revisión de MCM Cantoral"
-            >
-              <ShieldAlert className="w-4 h-4 animate-pulse-subtle" />
-              <span>Revisión de MCM Cantoral ACTIVA · solo canciones de la Consolación · toca para desactivar</span>
             </button>
           )}
 

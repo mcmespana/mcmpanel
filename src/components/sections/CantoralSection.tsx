@@ -1,93 +1,65 @@
-import { lazy, Suspense } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { ExternalLink, KeyRound, Loader2, ShieldCheck, Snowflake } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ExternalLink, Music, Smartphone, Users2, type LucideIcon } from 'lucide-react';
 
-const NavidadSection = lazy(() => import('./NavidadSection').then((m) => ({ default: m.NavidadSection })));
-const CantoralAdminCodesSection = lazy(() =>
-  import('./CantoralAdminCodesSection').then((m) => ({ default: m.CantoralAdminCodesSection })),
-);
-const CantoralReviewPanel = lazy(() =>
-  import('./CantoralReviewPanel').then((m) => ({ default: m.CantoralReviewPanel })),
-);
+/** El editor del cantoral: ahí viven las canciones, los coros y sus ajustes. */
+const CANTORAL_EDITOR_URL = 'https://cantoraladmin.movimientoconsolacion.com/';
 
-/** Donde se editan de verdad las canciones (el servidor del cantoral). */
-export const CANTORAL_ADMIN_URL = 'https://cantoral.tarpon-atria.ts.net/';
-
-type TabId = 'navidad' | 'contrasenas' | 'revision';
-const TABS: TabId[] = ['navidad', 'contrasenas', 'revision'];
-
-/** `/cantoral/<pestaña>`, y los enlaces viejos `/cantoral-navidad`, `/cantoral-contrasenas`. */
-function tabFromPath(pathname: string): TabId {
-  const parts = pathname.replace(/^\/+/, '').split('/');
-  const legacy = parts[0]?.replace(/^cantoral-/, '');
-  const candidate = parts[0] === 'cantoral' ? parts[1] : legacy;
-  return TABS.includes(candidate as TabId) ? (candidate as TabId) : 'navidad';
-}
-
-interface CantoralSectionProps {
-  /** `songs` entero tal y como lo trae `JSONManager` (con `data`, `packs`, `cantoralConfig`…). */
-  songs: unknown;
-}
+const LINKS: { title: string; description: string; hash: string; icon: LucideIcon }[] = [
+  {
+    title: 'Canciones',
+    description: 'Editar, crear y publicar',
+    hash: '',
+    icon: Music,
+  },
+  {
+    title: 'Coros y playlists',
+    description: 'Renombrar, cambiar fechas, borrar y recuperar',
+    hash: '#/coros',
+    icon: Users2,
+  },
+  {
+    title: 'App MCM Cantoral',
+    description: 'Navidad, contraseñas de edición y revisión de las tiendas',
+    hash: '#/ajustes/app',
+    icon: Smartphone,
+  },
+];
 
 /**
- * **Cantoral**: todo lo de MCM Cantoral en un sitio. Las canciones ya no se
- * editan aquí (las publica el servidor del cantoral, que pisa `songs/data`):
- * la cabecera lleva allí. Debajo, una pestaña por ajuste; cada una escribe
- * granular en su nodo, nunca por el guardado de nodo completo.
+ * **Cantoral**: solo enlaces. Todo lo del cantoral se gestiona en su editor,
+ * que guarda en su base de datos y deja una copia en Firebase; el panel no
+ * escribe nada de `songs`, `choirs` ni `_config/cantoral`.
  */
-export function CantoralSection({ songs }: CantoralSectionProps) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const tab = tabFromPath(location.pathname);
-
+export function CantoralSection() {
   return (
-    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6 max-w-6xl mx-auto">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-xl font-semibold">Cantoral</h2>
-          <p className="text-sm text-muted-foreground">
-            Ajustes de la app MCM Cantoral. Las canciones se editan en el gestor del cantoral.
-          </p>
-        </div>
-        <Button asChild variant="outline" className="shrink-0">
-          <a href={CANTORAL_ADMIN_URL} target="_blank" rel="noopener noreferrer">
-            Editar canciones <ExternalLink className="ml-2 h-4 w-4" />
-          </a>
-        </Button>
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6 max-w-5xl mx-auto">
+      <div>
+        <h2 className="text-xl font-semibold">Cantoral</h2>
+        <p className="text-sm text-muted-foreground">
+          Todo lo del cantoral está en su editor. Se entra con el usuario del editor.
+        </p>
       </div>
-
-      <Tabs value={tab} onValueChange={(v) => navigate(`/cantoral/${v}`, { replace: true })}>
-        <TabsList>
-          <TabsTrigger value="navidad" className="gap-1.5">
-            <Snowflake className="h-3.5 w-3.5" /> Navidad
-          </TabsTrigger>
-          <TabsTrigger value="contrasenas" className="gap-1.5">
-            <KeyRound className="h-3.5 w-3.5" /> Contraseñas
-          </TabsTrigger>
-          <TabsTrigger value="revision" className="gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5" /> Revisión
-          </TabsTrigger>
-        </TabsList>
-        <Suspense
-          fallback={
-            <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Cargando…
-            </p>
-          }
-        >
-          <TabsContent value="navidad" className="mt-4">
-            <NavidadSection songs={songs} />
-          </TabsContent>
-          <TabsContent value="contrasenas" className="mt-4">
-            <CantoralAdminCodesSection />
-          </TabsContent>
-          <TabsContent value="revision" className="mt-4">
-            <CantoralReviewPanel songs={songs} />
-          </TabsContent>
-        </Suspense>
-      </Tabs>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {LINKS.map(({ title, description, hash, icon: Icon }) => (
+          <a
+            key={title}
+            href={`${CANTORAL_EDITOR_URL}${hash}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex flex-col items-start gap-2 rounded-xl border border-border/50 bg-card/50 p-4 transition-colors hover:border-primary/40 hover:bg-card"
+          >
+            <div className="flex w-full items-center justify-between">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Icon className="h-5 w-5" />
+              </div>
+              <ExternalLink className="h-4 w-4 text-muted-foreground group-hover:text-foreground" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold leading-tight">{title}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+            </div>
+          </a>
+        ))}
+      </div>
     </div>
   );
 }

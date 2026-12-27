@@ -32,14 +32,10 @@ interface AppSidebarProps {
   dirty: boolean;
   appReviewMode: boolean;
   onToggleAppReviewMode: (next: boolean) => void;
-  cantoralReviewMode: boolean;
-  cantoralReviewBusy: boolean;
-  onToggleCantoralReviewMode: (next: boolean) => void;
 }
 
 interface ReviewToggleProps {
   active: boolean;
-  busy?: boolean;
   collapsed: boolean;
   label: string;
   hintOn: string;
@@ -47,23 +43,20 @@ interface ReviewToggleProps {
   onClick: () => void;
 }
 
-/** Interruptor de un modo revisión (MCM App o MCM Cantoral). */
-function ReviewToggle({ active, busy, collapsed, label, hintOn, hintOff, onClick }: ReviewToggleProps) {
+/** Interruptor del modo revisión de MCM App. */
+function ReviewToggle({ active, collapsed, label, hintOn, hintOff, onClick }: ReviewToggleProps) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={busy}
       title={`${label}: ${active ? hintOn : hintOff}`}
       className={cn(
-        "group flex items-center gap-2 w-full transition-colors disabled:opacity-60",
+        "group flex items-center gap-2 w-full transition-colors",
         collapsed ? "justify-center px-2 py-2" : "px-4 py-2",
         active ? "bg-warning/10 hover:bg-warning/15" : "bg-transparent hover:bg-muted/40",
       )}
     >
-      {busy ? (
-        <Loader2 className="w-4 h-4 animate-spin text-muted-foreground flex-shrink-0" />
-      ) : active ? (
+      {active ? (
         <ShieldAlert className="w-4 h-4 text-warning flex-shrink-0 animate-pulse-subtle" />
       ) : (
         <ShieldCheck className="w-4 h-4 text-muted-foreground/60 group-hover:text-foreground flex-shrink-0" />
@@ -117,9 +110,6 @@ export function AppSidebar({
   dirty,
   appReviewMode,
   onToggleAppReviewMode,
-  cantoralReviewMode,
-  cantoralReviewBusy,
-  onToggleCantoralReviewMode,
 }: AppSidebarProps) {
   const { isMobile, setOpenMobile, state } = useSidebar();
   const collapsed = state === "collapsed";
@@ -133,13 +123,6 @@ export function AppSidebar({
     } else {
       onToggleAppReviewMode(false);
     }
-  };
-
-  const handleToggleCantoralReview = () => {
-    if (!cantoralReviewMode && !confirm(
-      '¿Activar la revisión de MCM Cantoral?\n\nLa app MCM Cantoral solo enseñará las canciones con la etiqueta «consolacion», sin ningún aviso. MCM App no cambia.',
-    )) return;
-    onToggleCantoralReviewMode(!cantoralReviewMode);
   };
 
   const handleSectionChange = (section: ActiveSection) => {
@@ -187,7 +170,7 @@ export function AppSidebar({
         )}
       </button>
 
-      {/* Interruptores rápidos: revisión de cada app en las tiendas */}
+      {/* Interruptor rápido: revisión de MCM App en las tiendas */}
       <div className="border-b border-border/40 py-1">
         <ReviewToggle
           active={appReviewMode}
@@ -196,15 +179,6 @@ export function AppSidebar({
           hintOn="Cantoral y Comunica ocultos · toca para apagar"
           hintOff="Oculta Cantoral y Comunica"
           onClick={handleToggleReview}
-        />
-        <ReviewToggle
-          active={cantoralReviewMode}
-          busy={cantoralReviewBusy}
-          collapsed={collapsed}
-          label="Revisión · MCM Cantoral"
-          hintOn="Solo canciones de la Consolación · toca para apagar"
-          hintOff="Solo canciones de la Consolación"
-          onClick={handleToggleCantoralReview}
         />
       </div>
 

@@ -9,7 +9,6 @@ import {
   Zap,
   Bell,
   Users,
-  Users2,
   UserCog,
   ClipboardList,
   type LucideIcon,
@@ -29,7 +28,6 @@ export type SectionId =
   | 'songs'
   | 'wordle'
   | 'activities'
-  | 'choirs'
   | 'notifications'
   | 'surveys'
   | 'users'
@@ -92,7 +90,7 @@ export const SECTION_META: Record<SectionId, SectionMeta> = {
   songs: {
     id: 'songs',
     title: 'Cantoral',
-    description: 'MCM Cantoral: Navidad, contraseñas, revisión',
+    description: 'Canciones, coros y ajustes, en su editor',
     slug: 'cantoral',
     icon: Music,
   },
@@ -109,13 +107,6 @@ export const SECTION_META: Record<SectionId, SectionMeta> = {
     description: 'Eventos y secciones',
     slug: 'actividades',
     icon: Zap,
-  },
-  choirs: {
-    id: 'choirs',
-    title: 'Coros',
-    description: 'Coros y playlists compartidas',
-    slug: 'coros',
-    icon: Users2,
   },
   users: {
     id: 'users',
@@ -141,7 +132,6 @@ export const SECTION_ORDER: SectionId[] = [
   'songs',
   'wordle',
   'activities',
-  'choirs',
   'notifications',
   'surveys',
   'users',
@@ -155,8 +145,9 @@ const SLUG_TO_SECTION: Record<string, SectionId> = Object.values(SECTION_META).r
   },
   {} as Record<string, SectionId>,
 );
-// Enlaces viejos: «Cantoral · Navidad» y «Cantoral · Contraseñas» eran
-// secciones sueltas; ahora son pestañas de «Cantoral» (`/cantoral/<pestaña>`).
+// Enlaces viejos: lo que había en estas secciones está en el editor del
+// cantoral, y «Cantoral» lleva a cada sitio.
+SLUG_TO_SECTION['coros'] = 'songs';
 SLUG_TO_SECTION['cantoral-navidad'] = 'songs';
 SLUG_TO_SECTION['cantoral-contrasenas'] = 'songs';
 
@@ -185,7 +176,6 @@ export function sectionHasData(jsonData: JSONData, id: SectionId): boolean {
     id === 'home' ||
     id === 'surveys' ||
     id === 'users' ||
-    id === 'choirs' ||
     id === 'songs'
   )
     return true;
