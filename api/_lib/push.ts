@@ -63,6 +63,10 @@ export function getFirebaseDbUrl(): string {
 // del cantoral (`mcmapp-cantoral/scripts/update_firebase.py`).
 const FIREBASE_DB_SECRET = process.env.FIREBASE_DB_SECRET || '';
 
+export function hasFirebaseSecret(): boolean {
+  return FIREBASE_DB_SECRET !== '' && FIREBASE_DB_URL !== '';
+}
+
 /** `<url><path>.json` con el `?auth=` puesto si hay secret. */
 function dbUrl(path: string, query = ''): string {
   const params: string[] = [];
