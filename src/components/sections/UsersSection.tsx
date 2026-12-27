@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   UserCog,
   Search,
@@ -7,6 +7,7 @@ import {
   Users as UsersIcon,
   Copy,
   Code2,
+  LogIn,
   X,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -25,7 +26,13 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { getDB } from '@/lib/firebase';
 import { onValue, ref } from 'firebase/database';
-import { recordIfPermissionDenied } from '@/lib/firebaseRules';
+import { isPermissionDenied } from '@/lib/firebaseRules';
+import {
+  fetchUsers,
+  setUserAdminByServer,
+  signInWithGoogle,
+  type UsersResult,
+} from '@/lib/usersApi';
 import {
   parseUsers,
   setUserAdmin,
@@ -35,12 +42,25 @@ import {
   type PanelUser,
 } from '@/lib/users';
 
+type View =
+  | { kind: 'cargando' }
+  | { kind: 'lista' }
+  | { kind: 'sesion' }
+  | { kind: 'no-admin'; email: string | null }
+  | { kind: 'falta-clave' }
+  | { kind: 'error'; detail: string };
+
 export function UsersSection() {
   const { toast } = useToast();
 
-  const [usersNode, setUsersNode] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  /**
+   * Cómo se está leyendo: `servidor` (`api/users.ts`, con la cuenta de Google
+   * de un administrador) o `directo` (la base sin pasar por el servidor, solo
+   * posible mientras las reglas de Firebase no estén puestas).
+   */
+  const [mode, setMode] = useState<'servidor' | 'directo'>('servidor');
+  const [users, setUsers] = useState<PanelUser[]>([]);
+  const [view, setView] = useState<View>({ kind: 'cargando' });
 
   const [query, setQuery] = useState('');
   const [onlyAdmins, setOnlyAdmins] = useState(false);
@@ -48,29 +68,60 @@ export function UsersSection() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [inspect, setInspect] = useState<PanelUser | null>(null);
 
-  // ─── Suscripción Firebase ────────────────────────────────────────────────
-  useEffect(() => {
-    const db = getDB();
-    const unsub = onValue(
-      ref(db, 'users'),
-      (snap) => {
-        setUsersNode(snap.val());
-        setLoading(false);
-        setError(false);
-      },
-      (err) => {
-        // `/users` no tiene interruptor en las reglas y no lo va a tener: ahí
-        // está el diario de Contigo de cada persona. Esta sección no funciona
-        // hasta que el panel tenga auth real. El modal lo explica.
-        recordIfPermissionDenied(err, 'read', 'users', 'Usuarios');
-        setLoading(false);
-        setError(true);
-      },
-    );
-    return () => unsub();
+  const show = useCallback((result: UsersResult) => {
+    if (result.kind === 'directo') return setMode('directo');
+    if (result.kind !== 'ok') return setView(result);
+    setUsers(result.users);
+    setView({ kind: 'lista' });
   }, []);
 
-  const users = useMemo(() => parseUsers(usersNode), [usersNode]);
+  const showError = useCallback((e: unknown) => {
+    console.error(e);
+    setView({ kind: 'error', detail: e instanceof Error ? e.message : String(e) });
+  }, []);
+
+  useEffect(() => {
+    fetchUsers().then(show).catch(showError);
+  }, [show, showError]);
+
+  // ─── Lectura directa (mientras el servidor no tenga clave) ───────────────
+  useEffect(() => {
+    if (mode !== 'directo') return;
+    return onValue(
+      ref(getDB(), 'users'),
+      (snap) => {
+        setUsers(parseUsers(snap.val()));
+        setView({ kind: 'lista' });
+      },
+      (err) =>
+        // Sin el modal de reglas: aquí se sabe qué falta y se dice en la página.
+        setView(
+          isPermissionDenied(err)
+            ? { kind: 'falta-clave' }
+            : { kind: 'error', detail: err.message },
+        ),
+    );
+  }, [mode]);
+
+  const signIn = async () => {
+    try {
+      await signInWithGoogle();
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? '';
+      // Cerrar la ventana de Google no es un fallo.
+      if (code.includes('popup-closed') || code.includes('cancelled-popup')) return;
+      console.error(e);
+      toast({
+        title: 'No se pudo entrar con Google',
+        description: code || (e instanceof Error ? e.message : undefined),
+        variant: 'destructive',
+      });
+      return;
+    }
+    setView({ kind: 'cargando' });
+    await fetchUsers().then(show).catch(showError);
+  };
+
   const adminCount = useMemo(() => users.filter((u) => u.isAdmin).length, [users]);
 
   const filtered = useMemo(() => {
@@ -98,7 +149,14 @@ export function UsersSection() {
   const handleToggle = async (user: PanelUser, next: boolean) => {
     setBusy((prev) => new Set(prev).add(user.uid));
     try {
-      await setUserAdmin(user.uid, next);
+      if (mode === 'directo') {
+        await setUserAdmin(user.uid, next);
+      } else {
+        await setUserAdminByServer(user.uid, next);
+        setUsers((prev) =>
+          prev.map((u) => (u.uid === user.uid ? { ...u, isAdmin: next } : u)),
+        );
+      }
       toast({
         title: next ? 'Administrador añadido' : 'Administrador quitado',
         description: `${user.email || user.name || user.uid} ${next ? 'ya es' : 'ya no es'} administrador.`,
@@ -132,69 +190,66 @@ export function UsersSection() {
             Marca con un clic qué usuarios son administradores de la app.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 border-primary/30 bg-primary/10 text-primary">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {adminCount} admin{adminCount === 1 ? '' : 's'}
-          </Badge>
-          <Badge variant="outline" className="gap-1.5">
-            <UsersIcon className="h-3.5 w-3.5" />
-            {users.length} usuario{users.length === 1 ? '' : 's'}
-          </Badge>
-        </div>
+        {view.kind === 'lista' && (
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="gap-1.5 border-primary/30 bg-primary/10 text-primary">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {adminCount} admin{adminCount === 1 ? '' : 's'}
+            </Badge>
+            <Badge variant="outline" className="gap-1.5">
+              <UsersIcon className="h-3.5 w-3.5" />
+              {users.length} usuario{users.length === 1 ? '' : 's'}
+            </Badge>
+          </div>
+        )}
       </div>
 
       {/* Buscador + filtro */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por correo, nombre o UID…"
-            className="h-10 bg-input pl-9 pr-9 border-border/50"
-            autoComplete="off"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              aria-label="Limpiar búsqueda"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
+      {view.kind === 'lista' && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar por correo, nombre o UID…"
+              className="h-10 bg-input pl-9 pr-9 border-border/50"
+              autoComplete="off"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label="Limpiar búsqueda"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnlyAdmins((v) => !v)}
+            className={cn(
+              'flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors',
+              onlyAdmins
+                ? 'border-primary/40 bg-primary/10 text-primary'
+                : 'border-border/50 bg-input text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <ShieldCheck className="h-4 w-4" />
+            Solo admins
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setOnlyAdmins((v) => !v)}
-          className={cn(
-            'flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors',
-            onlyAdmins
-              ? 'border-primary/40 bg-primary/10 text-primary'
-              : 'border-border/50 bg-input text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <ShieldCheck className="h-4 w-4" />
-          Solo admins
-        </button>
-      </div>
+      )}
 
       {/* Listado */}
-      {loading ? (
+      {view.kind === 'cargando' ? (
         <div className="flex items-center justify-center py-16 text-muted-foreground">
           <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Cargando usuarios…
         </div>
-      ) : error ? (
-        <Card className="bg-card/50 border-destructive/40">
-          <CardContent className="py-12 text-center text-muted-foreground">
-            <p className="font-medium text-destructive">No se pudo leer el nodo «users»</p>
-            <p className="mt-1 text-sm">
-              Revisa las reglas de la Realtime Database para permitir la lectura de <code>/users</code>.
-            </p>
-          </CardContent>
-        </Card>
+      ) : view.kind !== 'lista' ? (
+        <Aviso view={view} onSignIn={signIn} />
       ) : filtered.length === 0 ? (
         <Card className="bg-card/50 border-border/50">
           <CardContent className="py-16 text-center text-muted-foreground">
@@ -225,6 +280,52 @@ export function UsersSection() {
 
       <UserInspectDialog user={inspect} onClose={() => setInspect(null)} />
     </div>
+  );
+}
+
+/** Por qué no hay lista, y qué hacer. */
+function Aviso({
+  view,
+  onSignIn,
+}: {
+  view: Exclude<View, { kind: 'cargando' } | { kind: 'lista' }>;
+  onSignIn: () => void;
+}) {
+  const texto = {
+    sesion: {
+      titulo: 'Entra con tu cuenta de Google',
+      detalle: 'Aquí hay datos personales: solo los ven las cuentas administradoras de la app.',
+    },
+    'no-admin': {
+      titulo: 'Esta cuenta no es administradora de la app',
+      detalle: `${view.kind === 'no-admin' && view.email ? `Has entrado con ${view.email}. ` : ''}Entra con otra, o pide a una persona administradora que te añada.`,
+    },
+    'falta-clave': {
+      titulo: 'Falta la clave de Firebase en Vercel',
+      detalle:
+        'Las reglas de Firebase ya protegen los datos de las cuentas. Añade FIREBASE_DB_SECRET en las variables del proyecto mcmpanel y vuelve a desplegarlo.',
+    },
+    error: {
+      titulo: 'No se pudieron cargar los usuarios',
+      detalle: view.kind === 'error' ? view.detail : '',
+    },
+  }[view.kind];
+
+  return (
+    <Card className="bg-card/50 border-border/50">
+      <CardContent className="flex flex-col items-center gap-4 py-12 text-center">
+        <div>
+          <p className="font-medium">{texto.titulo}</p>
+          <p className="mt-1 max-w-md text-sm text-muted-foreground">{texto.detalle}</p>
+        </div>
+        {(view.kind === 'sesion' || view.kind === 'no-admin') && (
+          <Button onClick={onSignIn}>
+            <LogIn className="mr-2 h-4 w-4" />
+            {view.kind === 'sesion' ? 'Entrar con Google' : 'Cambiar de cuenta'}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

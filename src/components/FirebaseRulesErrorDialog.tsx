@@ -108,11 +108,10 @@ export function FirebaseRulesErrorDialog() {
               que no está listado queda denegado por defecto.
             </li>
             <li>
-              <code className="font-mono">/users</code> y{' '}
-              <code className="font-mono">/pushTokens</code> están cerrados a
-              propósito y no tienen interruptor: necesitan auth real en el panel.
-              Usuarios y el contador de destinatarios no funcionan hasta
-              entonces.
+              <code className="font-mono">/users</code> está cerrado a propósito:
+              ahí está el diario de cada persona. La sección Usuarios lo lee por
+              el servidor, con{' '}
+              <code className="font-mono">FIREBASE_DB_SECRET</code> en Vercel.
             </li>
           </ol>
         </div>
