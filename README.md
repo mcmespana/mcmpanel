@@ -5,7 +5,7 @@ el contexto completo (arquitectura, secciones, contratos de datos, seguridad).
 
 ## Desarrollo
 
-Requiere Node.js y npm.
+Requiere Node.js 24 (`engines` en `package.json`; es el que usa Vercel) y npm.
 
 ```sh
 npm install
