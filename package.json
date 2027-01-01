@@ -60,7 +60,7 @@
     "react": "^19.3.1",
     "react-day-picker": "^10.0.3",
     "react-dom": "^19.3.1",
-    "react-easy-crop": "^5.5.7",
+    "react-easy-crop": "^6.3.0",
     "react-hook-form": "^7.95.0",
     "react-is": "^19.3.1",
     "react-resizable-panels": "^2.1.9",
