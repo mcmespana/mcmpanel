@@ -6,7 +6,7 @@
 
 Notas rápidas:
 
-- **Stack**: React 18 + TypeScript + Vite + shadcn-ui/Tailwind. Deploy en **Vercel**
+- **Stack**: React 19 + TypeScript + Vite + shadcn-ui/Tailwind. Deploy en **Vercel**
   (SPA + funciones serverless en `api/`).
 - **Convenciones**: TypeScript estricto, componentes shadcn-ui, feedback con
   toasts, estados de carga en operaciones async.
@@ -14,3 +14,5 @@ Notas rápidas:
   (`docs/contratos/*` y `docs/funcionalidades/EVENTOS.md`). Si cambias un
   formato, actualiza el contrato.
 - **Verificación antes de push**: `npm run lint && npm run typecheck && npm test && npm run build`.
+- **Skills de diseño y animación**: cuál usar y cuándo preguntar antes, en
+  [CLAUDE.md](CLAUDE.md).

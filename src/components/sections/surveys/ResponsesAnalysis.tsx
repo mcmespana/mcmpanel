@@ -489,7 +489,7 @@ function QuestionChart({
             <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'hsl(215 12% 55%)' }} />
             <Tooltip
               contentStyle={{ background: 'hsl(220 13% 10%)', border: '1px solid hsl(220 13% 18%)', borderRadius: 8, fontSize: 12 }}
-              cursor={{ fill: 'hsl(220 13% 18% / 0.4)' }}
+              cursor={{ fill: 'hsl(220 13% 18% / 0.4)', stroke: 'none' }}
             />
             <Bar dataKey="count" fill={PRIMARY} radius={[4, 4, 0, 0]} />
           </BarChart>
@@ -512,7 +512,7 @@ function QuestionChart({
               <Cell fill={SUCCESS} />
               <Cell fill={DESTRUCTIVE} />
             </Pie>
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Legend wrapperStyle={{ fontSize: 12 }} itemSorter={null} />
           </PieChart>
         </ResponsiveContainer>
         <div className="space-y-2">
