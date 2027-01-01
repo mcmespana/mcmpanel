@@ -6,7 +6,7 @@
 
 Notas rápidas:
 
-- **Stack**: React 18 + TypeScript + Vite + shadcn-ui/Tailwind. Deploy en **Vercel**
+- **Stack**: React 19 + TypeScript + Vite + shadcn-ui/Tailwind. Deploy en **Vercel**
   (SPA + funciones serverless en `api/`).
 - **Convenciones**: TypeScript estricto, componentes shadcn-ui, feedback con
   toasts, estados de carga en operaciones async.

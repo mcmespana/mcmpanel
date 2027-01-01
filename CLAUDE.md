@@ -80,7 +80,7 @@ por sistema ni repitas la misma revisión sobre el mismo diff.
 
 ## Qué es
 
-SPA de **React 18 + TypeScript + Vite + shadcn-ui/Tailwind**, desplegada en
+SPA de **React 19 + TypeScript + Vite + shadcn-ui/Tailwind**, desplegada en
 **Vercel**. Además del frontend hay **funciones serverless** en `api/`
 (notificaciones push + proxy de calendarios) y un **cron externo**
 (cron-job.org) que dispara el procesado de notificaciones programadas.
