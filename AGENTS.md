@@ -14,3 +14,5 @@ Notas rápidas:
   (`docs/contratos/*` y `docs/funcionalidades/EVENTOS.md`). Si cambias un
   formato, actualiza el contrato.
 - **Verificación antes de push**: `npm run lint && npm run typecheck && npm test && npm run build`.
+- **Skills de diseño y animación**: cuál usar y cuándo preguntar antes, en
+  [CLAUDE.md](CLAUDE.md).
